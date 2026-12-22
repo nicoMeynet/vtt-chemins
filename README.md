@@ -11,13 +11,12 @@ Carte web qui colore tous les chemins praticables à VTT autour d'une localité 
 - Chaque chemin est découpé en segments d'environ 50 m, avec leur pente calculée sur le modèle de terrain swissALTI3D (2 m).
 - Pour chaque type de chemin, tu choisis s'il est accepté et la pente max en **montée** et en **descente** :
 
-  | Type | Sur la carte swisstopo |
-  |---|---|
-  | Route (≥ 4 m) | route blanche bordée de noir |
-  | Route 3 m | ligne noire continue |
-  | Chemin 2 m | traitillé large (chemin agricole ou forestier) |
-  | Sentier 1 m | traitillé fin / pointillé |
-  | Trace balisée | aucun chemin visible au sol |
+  | Type dans l'app | Données swissTLM3D | Sur la carte swisstopo |
+  |---|---|---|
+  | Route | routes de 3 m et plus | route blanche bordée de noir |
+  | Chemin 2 m | chemin de 2 m (et fragments) | ligne noire continue |
+  | Chemin 1 m | chemin de 1 m (et fragments) | traitillé large |
+  | Trace | trace balisée | pointillé |
 
 - Couleurs : 🟢 praticable dans les deux sens · 🟠 seulement en descente (une flèche › indique le sens) · 🔴 trop raide.
 - Mode « Pente » : dégradé de 0 à 55 %.

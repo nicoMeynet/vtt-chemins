@@ -2,31 +2,24 @@
 (() => {
   "use strict";
 
-  // Catégories produites par pipeline/build_region.py (propriété "t")
+  // Catégories produites par pipeline/build_region.py (propriété "t"),
+  // alignées sur le dessin de la carte nationale swisstopo
   const TYPES = [
-    { id: "route", nom: "Route", detail: "route blanche, ≥ 4 m", dash: null, width: 3.2 },
-    { id: "r3", nom: "Route 3 m", detail: "ligne noire continue", dash: null, width: 3 },
-    { id: "c2", nom: "Chemin 2 m", detail: "traitillé large, agricole/forestier", dash: [2.2, 1.2], width: 2.8 },
-    { id: "s1", nom: "Sentier 1 m", detail: "traitillé fin / pointillé", dash: [0.6, 1.1], width: 2.4 },
-    { id: "spur", nom: "Trace balisée", detail: "pas de chemin visible", dash: [0.4, 1.6], width: 2 },
+    { id: "route", nom: "Route", detail: "route blanche (dès 3 m)", dash: null, width: 3.4 },
+    { id: "c2", nom: "Chemin 2 m", detail: "ligne noire continue", dash: null, width: 2.8 },
+    { id: "s1", nom: "Chemin 1 m", detail: "traitillé large", dash: [2.2, 1.2], width: 2.6 },
+    { id: "spur", nom: "Trace", detail: "pointillé, piétons", dash: [0.5, 1.3], width: 2.2 },
   ];
 
   const PRESETS = {
-    ebike: {
-      route: [true, 35, 35], r3: [true, 35, 35], c2: [true, 35, 35],
-      s1: [false, 18, 25], spur: [false, 10, 15],
-    },
-    muscle: {
-      route: [true, 20, 30], r3: [true, 20, 30], c2: [true, 18, 30],
-      s1: [false, 12, 25], spur: [false, 8, 15],
-    },
-    cool: {
-      route: [true, 12, 15], r3: [true, 12, 15], c2: [true, 10, 15],
-      s1: [false, 6, 10], spur: [false, 5, 8],
-    },
+    ebike: { route: [true, 35, 35], c2: [true, 35, 35], s1: [true, 20, 30], spur: [false, 10, 15] },
+    muscle: { route: [true, 20, 30], c2: [true, 18, 30], s1: [true, 12, 25], spur: [false, 8, 15] },
+    cool: { route: [true, 12, 15], c2: [true, 10, 15], s1: [false, 6, 10], spur: [false, 5, 8] },
   };
 
+  const SCHEMA = 2; // v2 : types alignés sur la carte (2 m = ligne continue, 1 m = traitillé)
   const DEFAULTS = {
+    schema: SCHEMA,
     preset: "ebike",
     types: structuredClone(PRESETS.ebike),
     belag: { 0: true, 1: true, 2: true },
@@ -53,9 +46,15 @@
 
   // --- état -----------------------------------------------------------------
   const KEY = "vtt-chemins:v1";
-  let state;
-  try { state = { ...structuredClone(DEFAULTS), ...JSON.parse(localStorage.getItem(KEY) || "{}") }; }
-  catch { state = structuredClone(DEFAULTS); }
+  let state, stored = {};
+  try { stored = JSON.parse(localStorage.getItem(KEY) || "{}") || {}; } catch { stored = {}; }
+  state = { ...structuredClone(DEFAULTS), ...stored };
+  if (stored.types && stored.schema !== SCHEMA) {
+    // le sens des types a changé : on repart des valeurs du profil choisi
+    state.types = structuredClone(PRESETS[state.preset] || PRESETS.ebike);
+    state.preset = PRESETS[state.preset] ? state.preset : "ebike";
+    state.schema = SCHEMA;
+  }
   for (const t of TYPES) if (!state.types[t.id]) state.types[t.id] = [...PRESETS.ebike[t.id]];
   const save = () => localStorage.setItem(KEY, JSON.stringify(state));
 
@@ -241,6 +240,10 @@
   else togglePanel(true);
 
   function symbolSvg(t) {
+    if (t.id === "route") {
+      return `<svg class="sym" viewBox="0 0 34 8"><line x1="1" y1="4" x2="33" y2="4" stroke="#222" stroke-width="6"/>` +
+        `<line x1="1" y1="4" x2="33" y2="4" stroke="#fff" stroke-width="3.6"/></svg>`;
+    }
     const dash = t.dash ? `stroke-dasharray="${t.dash.map((d) => d * 4).join(" ")}"` : "";
     return `<svg class="sym" viewBox="0 0 34 8"><line x1="1" y1="4" x2="33" y2="4" stroke="#222" stroke-width="${t.width}" ${dash}/></svg>`;
   }

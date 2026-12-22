@@ -31,7 +31,9 @@ PIECE = 50.0       # longueur cible d'un segment coloré (m)
 SMOOTH = 15.0      # lissage de l'altitude (m), contre le bruit du MNT
 MAX_WIN = 20.0     # fenêtre pour la pente maximale (m)
 
-# Codes swissTLM3D "objektart" -> catégorie de l'app (None = ignoré)
+# Codes swissTLM3D "objektart" -> catégorie de l'app (None = ignoré).
+# Vérifié sur la carte nationale : routes dès 3 m = route blanche, 2 m = ligne noire continue,
+# 1 m = traitillé large, trace balisée = pointillé.
 OBJEKTART = {
     0: None,  # Ausfahrt (autoroute)
     1: None,  # Einfahrt (autoroute)
@@ -43,12 +45,12 @@ OBJEKTART = {
     8: "route",   # 10m Strasse
     9: "route",   # 6m Strasse
     10: "route",  # 4m Strasse
-    11: "r3",     # 3m Strasse
+    11: "route",  # 3m Strasse
     12: "route",  # Platz
     13: None,     # Autozug
     14: None,     # Fähre
-    15: "c2",     # 2m Weg
-    16: "s1",     # 1m Weg
+    15: "c2",     # 2m Weg (ligne continue)
+    16: "s1",     # 1m Weg (traitillé large)
     17: "s1",     # 1m Wegfragment
     18: "c2",     # 2m Wegfragment
     19: "spur",   # Markierte Spur
