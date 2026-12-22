@@ -107,7 +107,7 @@
     zoom: 12,
     maxZoom: 18.5,
     hash: true,
-    attributionControl: { compact: true },
+    attributionControl: { compact: true, customAttribution: "© Nicolas Meynet" },
     style: {
       version: 8,
       sources: {
@@ -927,5 +927,16 @@
 
   renderTypes(); markPreset(); renderLegend();
   mapReady.then(applyBase);
+  // copyright + date de la dernière publication (version.json est écrit par le déploiement GitHub Pages)
+  fetch("version.json", { cache: "no-store" })
+    .then((r) => (r.ok ? r.json() : null))
+    .catch(() => null)
+    .then((v) => {
+      const el = $("#copyright");
+      if (!v || !v.date) { el.textContent = "© Nicolas Meynet · version locale"; return; }
+      const [y, m, d] = v.date.split("-");
+      el.textContent = `© ${y} Nicolas Meynet · dernière publication le ${d}.${m}.${y}`;
+      el.title = `version ${v.commit || ""}`;
+    });
   loadZone({ sharedPts: shared ? shared.pts : null });
 })();

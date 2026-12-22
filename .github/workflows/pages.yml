@@ -23,6 +23,10 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      - name: Date de publication
+        run: |
+          echo "{\"date\": \"$(TZ=Europe/Zurich date +%Y-%m-%d)\", \"commit\": \"${GITHUB_SHA::7}\"}" > web/version.json
+          cat web/version.json
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
