@@ -1,15 +1,19 @@
-"""Construit les données d'une région : chemins swissTLM3D + pentes swissALTI3D.
+"""Calcule les dalles de données (5 × 5 km, LV95) qui couvrent une zone :
+chemins swissTLM3D + pentes swissALTI3D.
 
 Usage :
-    python pipeline/build_region.py "Vionnaz" --rayon 10
-    python pipeline/build_region.py "Champéry" --rayon 8 --id champery
+    python pipeline/build_region.py "Vionnaz" --rayon 10      # carré de 20 km autour de Vionnaz
+    python pipeline/build_region.py "Champéry" --rayon 8 --force
+    python pipeline/build_region.py "7.01020,46.25050" --rayon 10   # lon,lat WGS84
 
-Produit web/data/<id>.geojson et met à jour web/data/regions.json.
+Chaque dalle est écrite dans web/data/dalles/<E>_<N>.geojson (coin sud-ouest en km LV95)
+et listée dans web/data/dalles.json. Les dalles déjà calculées sont sautées (sauf --force).
 """
 from __future__ import annotations
 
 import argparse
 import json
+import math
 import re
 import unicodedata
 from pathlib import Path
@@ -69,6 +73,12 @@ def slug(s: str) -> str:
 
 
 def geocode(place: str) -> tuple[float, float, str]:
+    # « lon,lat » en WGS84 (c'est ce que propose l'app pour une zone manquante)
+    m = re.fullmatch(r"\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*", place)
+    if m:
+        lon, lat = float(m[1]), float(m[2])
+        E, N = Transformer.from_crs(4326, 2056, always_xy=True).transform(lon, lat)
+        return E, N, f"{lat:.5f}, {lon:.5f}"
     r = requests.get("https://api3.geo.admin.ch/rest/services/api/SearchServer",
                      params={"searchText": place, "type": "locations", "sr": 2056, "limit": 10},
                      timeout=30).json()["results"]
@@ -109,7 +119,14 @@ def to_wgs(coords):
     return [[round(a, 6), round(b, 6)] for a, b in zip(lon, lat)]
 
 
-def segment(line: LineString, props: dict, dem: DEM, out: list):
+CELL = 5000  # taille des dalles (m)
+
+
+def cell_of(x: float, y: float) -> tuple[int, int]:
+    return int(x // CELL) * CELL // 1000, int(y // CELL) * CELL // 1000
+
+
+def segment(line: LineString, props: dict, dem: DEM, out: dict):
     L = line.length
     if L < 1:
         return
@@ -121,6 +138,8 @@ def segment(line: LineString, props: dict, dem: DEM, out: list):
         piece = substring(line, a, b)
         if piece.length < 0.5 or piece.geom_type != "LineString":
             continue
+        mid = piece.interpolate(0.5, normalized=True)
+        cell = cell_of(mid.x, mid.y)  # chaque segment appartient à une seule dalle
         piece = piece.simplify(0.5)
         coords = list(piece.coords)
         f = dict(props)
@@ -141,7 +160,7 @@ def segment(line: LineString, props: dict, dem: DEM, out: list):
             f["m"] = round(float(max(g, gmax)), 1)
             f["zh"] = int(round(max(za, zb)))
             f["zb"] = int(round(min(za, zb)))
-        out.append({"type": "Feature", "properties": f,
+        out.setdefault(cell, []).append({"type": "Feature", "properties": f,
                     "geometry": {"type": "LineString", "coordinates": to_wgs(coords)}})
 
 
@@ -149,21 +168,37 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("lieu")
     ap.add_argument("--rayon", type=float, default=10, help="demi-côté du carré en km")
-    ap.add_argument("--id")
+    ap.add_argument("--force", action="store_true", help="recalculer les dalles existantes")
     args = ap.parse_args()
 
     E, N, label = geocode(args.lieu)
-    rid = args.id or slug(args.lieu)
     r = args.rayon * 1000
-    bbox = (E - r, N - r, E + r, N + r)
     print(f"{label} ({E:.0f}, {N:.0f}) – carré de {2 * args.rayon:g} km")
 
-    cache = ROOT / "cache" / rid
-    raw = fetch_paths(bbox, cache / "paths.json")
+    data_dir = ROOT / "web" / "data"
+    cell_dir = data_dir / "dalles"
+    cell_dir.mkdir(parents=True, exist_ok=True)
+    idx_path = data_dir / "dalles.json"
+    index = json.loads(idx_path.read_text()) if idx_path.exists() else {"taille_km": CELL // 1000, "dalles": []}
+    existing = set(index["dalles"])
+
+    x0, y0 = math.floor((E - r) / CELL) * CELL, math.floor((N - r) / CELL) * CELL
+    x1, y1 = math.ceil((E + r) / CELL) * CELL, math.ceil((N + r) / CELL) * CELL
+    cells = [(x // 1000, y // 1000) for x in range(x0, x1, CELL) for y in range(y0, y1, CELL)]
+    key = lambda c: f"{c[0]}_{c[1]}"
+    todo = [c for c in cells if args.force or key(c) not in existing]
+    print(f"  {len(cells)} dalles dans la zone, {len(todo)} à calculer")
+    if not todo:
+        return
+
+    bx0 = min(c[0] for c in todo) * 1000; by0 = min(c[1] for c in todo) * 1000
+    bx1 = max(c[0] for c in todo) * 1000 + CELL; by1 = max(c[1] for c in todo) * 1000 + CELL
+    bbox = (bx0, by0, bx1, by1)
+    raw = fetch_paths(bbox, ROOT / "cache" / "chemins" / f"{bx0}_{by0}_{bx1}_{by1}.json")
     print(f"  {len(raw)} tronçons swissTLM3D")
     dem = DEM(bbox, ROOT / "cache" / "dem")
 
-    out: list = []
+    out: dict = {}
     for i, feat in enumerate(raw):
         p = feat["properties"]
         cat = OBJEKTART.get(p["objektart"], "autre")
@@ -182,25 +217,16 @@ def main():
         if (i + 1) % 2000 == 0:
             print(f"  pentes: {i + 1}/{len(raw)}")
 
-    data_dir = ROOT / "web" / "data"
-    data_dir.mkdir(parents=True, exist_ok=True)
-    (data_dir / f"{rid}.geojson").write_text(
-        json.dumps({"type": "FeatureCollection", "features": out}, separators=(",", ":"), ensure_ascii=False))
-
-    lon0, lat0 = TO_WGS84.transform(bbox[0], bbox[1])
-    lon1, lat1 = TO_WGS84.transform(bbox[2], bbox[3])
-    clon, clat = TO_WGS84.transform(E, N)
-    idx_path = data_dir / "regions.json"
-    regions = json.loads(idx_path.read_text()) if idx_path.exists() else []
-    regions = [x for x in regions if x["id"] != rid]
-    regions.append({"id": rid, "nom": args.lieu, "rayon_km": args.rayon,
-                    "centre": [round(clon, 5), round(clat, 5)],
-                    "bbox": [round(lon0, 5), round(lat0, 5), round(lon1, 5), round(lat1, 5)],
-                    "fichier": f"data/{rid}.geojson"})
-    regions.sort(key=lambda x: x["nom"])
-    idx_path.write_text(json.dumps(regions, indent=2, ensure_ascii=False))
-    size = (data_dir / f"{rid}.geojson").stat().st_size / 1e6
-    print(f"OK : {len(out)} segments, {size:.1f} Mo -> web/data/{rid}.geojson")
+    total = 0
+    for c in todo:
+        feats = out.get(c, [])
+        total += len(feats)
+        (cell_dir / f"{key(c)}.geojson").write_text(
+            json.dumps({"type": "FeatureCollection", "features": feats}, separators=(",", ":"), ensure_ascii=False))
+        existing.add(key(c))
+    index["dalles"] = sorted(existing)
+    idx_path.write_text(json.dumps(index, indent=1))
+    print(f"OK : {len(todo)} dalles, {total} segments -> web/data/dalles/")
 
 
 if __name__ == "__main__":

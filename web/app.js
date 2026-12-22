@@ -30,7 +30,8 @@
     mtbRoutes: false,
     mode: "ok",
     fond: "gris",
-    region: null,
+    zone: { nom: "Vionnaz", centre: [6.90236, 46.31094], largeur: 20 },
+    route: null,
   };
 
   const RESTRICTIONS = {
@@ -58,9 +59,11 @@
     state.schema = SCHEMA;
   }
   for (const t of TYPES) if (!state.types[t.id]) state.types[t.id] = [...PRESETS.ebike[t.id]];
+  if (!state.route) state.route = Object.values(state.routes || {})[0] || []; // ancien format par région
+  delete state.routes; delete state.region;
   const save = () => localStorage.setItem(KEY, JSON.stringify(state));
 
-  // --- parcours partagé : ?r=région&p=lon,lat;lon,lat&c=réglages ------------
+  // --- parcours partagé : ?z=lon,lat,largeur&n=ville&p=lon,lat;lon,lat&c=réglages --
   // Les réglages du lien remplacent les tiens, pour retrouver exactement le même tracé.
   const shared = (() => {
     const q = new URLSearchParams(location.search);
@@ -83,9 +86,14 @@
       state.hideClosed = l[0] === "1"; state.hideRestricted = l[1] === "1";
       state.hideDeadEnds = l[2] === "1"; state.hideIsolated = l[3] === "1";
     }
+    const z = (q.get("z") || "").split(",").map(Number);
+    if (z.length === 3 && z.every(Number.isFinite)) {
+      state.zone = { nom: q.get("n") || "Zone partagée", centre: [z[0], z[1]], largeur: z[2] };
+    }
+    state.route = pts;
     save();
     history.replaceState(null, "", location.pathname + location.hash);
-    return { region: q.get("r"), pts };
+    return { pts };
   })();
 
   // --- carte ----------------------------------------------------------------
@@ -212,9 +220,19 @@
   // Culs-de-sac (propriété "de") : calculés une fois par région sur tout le réseau,
   // quel que soit le type coché. Chemins isolés ("iso") : recalculés quand les
   // chemins visibles changent (types, revêtement, légalité), pas les pentes.
-  const openTest = (r) => {
-    const m = 0.0004, b = r.bbox; // ~40 m : un chemin coupé au bord de la région continue au-delà
-    return (c) => c[0] < b[0] + m || c[0] > b[2] - m || c[1] < b[1] + m || c[1] > b[3] - m;
+  // Un chemin est « ouvert » s'il touche le bord de la zone ou une dalle non calculée :
+  // il continue peut-être au-delà, ce n'est donc ni un cul-de-sac ni un chemin isolé.
+  const openTest = (z) => {
+    const m = 0.0004, b = z.bbox; // ~40 m
+    return (c) => {
+      if (c[0] < b[0] + m || c[0] > b[2] - m || c[1] < b[1] + m || c[1] > b[3] - m) return true;
+      if (!z.missing.size) return false;
+      const [E, N] = wgsToLv95(c[0], c[1]);
+      for (const [dx, dy] of [[-40, -40], [40, -40], [-40, 40], [40, 40]]) {
+        if (z.missing.has(cellKey(E + dx, N + dy))) return true;
+      }
+      return false;
+    };
   };
   const visibleByType = (p) => {
     const ty = state.types[p.t];
@@ -222,16 +240,16 @@
       !(state.hideRestricted && p.r === 1900));
   };
 
-  function markDeadEnds(data, r) {
-    const dead = R.deadEnds(data.features, () => true, openTest(r));
-    data.features.forEach((f, i) => { if (dead[i]) f.properties.de = 1; });
+  function markDeadEnds(data, z) {
+    const dead = R.deadEnds(data.features, () => true, openTest(z));
+    data.features.forEach((f, i) => { if (dead[i]) f.properties.de = 1; else delete f.properties.de; });
   }
 
   let isoKey = null;
   function markIsolated() {
     if (!regionData) return;
     const key = state.hideIsolated
-      ? JSON.stringify([state.region, TYPES.map((t) => state.types[t.id][0]), state.belag, state.hideClosed, state.hideRestricted])
+      ? JSON.stringify([zoneId, TYPES.map((t) => state.types[t.id][0]), state.belag, state.hideClosed, state.hideRestricted])
       : "off";
     if (key === isoKey) return;
     const fresh = isoKey === null; // données juste chargées : aucune marque à effacer
@@ -241,8 +259,7 @@
     if (!state.hideIsolated) {
       feats.forEach((f) => { delete f.properties.iso; });
     } else {
-      const r = regions.find((x) => x.id === state.region);
-      const iso = R.isolated(feats, visibleByType, openTest(r));
+      const iso = R.isolated(feats, visibleByType, openTest(zone));
       feats.forEach((f, i) => { if (iso[i]) f.properties.iso = 1; else delete f.properties.iso; });
     }
     map.getSource("chemins").setData(regionData);
@@ -300,7 +317,8 @@
     const isOpen = open ?? panel.classList.contains("closed");
     panel.classList.toggle("closed", !isOpen);
     $("#toggle-panel").setAttribute("aria-expanded", String(isOpen));
-    $("#toggle-panel").textContent = isOpen ? "Carte" : "Réglages";
+    const small = window.matchMedia("(max-width: 720px)").matches;
+    $("#toggle-panel").textContent = isOpen ? (small ? "✕" : "Carte") : (small ? "⚙︎" : "Réglages");
   };
   $("#toggle-panel").addEventListener("click", () => togglePanel());
   if (window.matchMedia("(max-width: 720px)").matches) togglePanel(false);
@@ -398,7 +416,6 @@
   const R = window.VTTRoute;
   const route = { active: false, pts: [], markers: [], graph: null, res: null };
   let regionData = null;
-  state.routes = state.routes || {};
 
   function accept(p) {
     const ty = state.types[p.t];
@@ -486,7 +503,7 @@
   }
 
   function changed() {
-    state.routes[state.region] = route.pts; save();
+    state.route = route.pts; save();
     renderMarkers(); recompute();
   }
 
@@ -614,7 +631,7 @@
   function exportGpx() {
     const r = route.res;
     if (!r || r.line.length < 2) return;
-    const name = `VTT Chemins – ${regions.find((x) => x.id === state.region)?.nom || ""} – ${new Date().toLocaleDateString("fr-CH")}`;
+    const name = `VTT Chemins – ${state.zone.nom} – ${new Date().toLocaleDateString("fr-CH")}`;
     const esc = (t) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;");
     const pts = r.profile.map((p) =>
       `<trkpt lat="${p[3].toFixed(6)}" lon="${p[2].toFixed(6)}"><ele>${p[1].toFixed(1)}</ele></trkpt>`).join("\n      ");
@@ -630,7 +647,8 @@
 `;
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([gpx], { type: "application/gpx+xml" }));
-    a.download = `vtt-${state.region}-${new Date().toISOString().slice(0, 10)}.gpx`;
+    const slug = state.zone.nom.normalize("NFD").replace(/[^\w]+/g, "-").replace(/^-|-$/g, "").toLowerCase();
+    a.download = `vtt-${slug}-${new Date().toISOString().slice(0, 10)}.gpx`;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
@@ -640,7 +658,9 @@
     const c = TYPES.map((t) => { const [on, u, d] = state.types[t.id]; return `${on ? 1 : 0}.${u}.${d}`; }).join("_");
     const b = [0, 1, 2].map((i) => (state.belag[i] ? 1 : 0)).join("");
     const l = [state.hideClosed, state.hideRestricted, state.hideDeadEnds, state.hideIsolated].map((x) => (x ? 1 : 0)).join("");
-    let q = `?r=${encodeURIComponent(state.region)}&p=${pts}&c=${c}&b=${b}&l=${l}`;
+    const z = state.zone;
+    let q = `?z=${z.centre[0].toFixed(5)},${z.centre[1].toFixed(5)},${z.largeur}` +
+      `&n=${encodeURIComponent(z.nom)}&p=${pts}&c=${c}&b=${b}&l=${l}`;
     if (state.preset) q += `&pr=${state.preset}`;
     return location.origin + location.pathname + q;
   }
@@ -724,56 +744,188 @@
     map.getCanvas().style.cursor = f.length ? "pointer" : "";
   });
 
-  // --- régions --------------------------------------------------------------
-  let regions = [];
+  // --- zone : ville + largeur, données en dalles de 5 km ----------------------
+  // Conversion WGS84 -> LV95 (formules approchées swisstopo, précision ~1 m)
+  function wgsToLv95(lon, lat) {
+    const p = (lat * 3600 - 169028.66) / 10000, l = (lon * 3600 - 26782.5) / 10000;
+    const E = 2600072.37 + 211455.93 * l - 10938.51 * l * p - 0.36 * l * p * p - 44.54 * l ** 3;
+    const N = 1200147.07 + 308807.95 * p + 3745.25 * l * l + 76.63 * p * p - 194.56 * l * l * p + 119.79 * p ** 3;
+    return [E, N];
+  }
+  let CELL_KM = 5;
+  const cellKey = (E, N) => {
+    const s = CELL_KM * 1000;
+    return `${Math.floor(E / s) * CELL_KM}_${Math.floor(N / s) * CELL_KM}`;
+  };
+
+  let index = null;           // dalles disponibles
+  const cellCache = new Map();
+  let zone = null;            // { bbox, missing:Set, cells }
+  let zoneId = "";
   let fromHash = location.hash.length > 1;
   const mapReady = new Promise((res) => map.on("load", res));
+  const WIDTHS = [4, 6, 10, 16, 20, 30];
 
-  async function loadRegion(id, sharedPts = null) {
-    const r = regions.find((x) => x.id === id) || regions[0];
-    state.region = r.id; save();
-    $("#region").value = r.id;
+  function zoneBbox(z) {
+    const h = z.largeur / 2, [lon, lat] = z.centre;
+    const dlat = h / 111.32, dlon = h / (111.32 * Math.cos(lat * Math.PI / 180));
+    return [lon - dlon, lat - dlat, lon + dlon, lat + dlat];
+  }
+
+  function loadCell(k) {
+    if (!cellCache.has(k)) {
+      cellCache.set(k, fetch(`data/dalles/${k}.geojson`).then((r) => (r.ok ? r.json() : { features: [] })));
+    }
+    return cellCache.get(k);
+  }
+
+  async function loadZone({ sharedPts = null, fit = true } = {}) {
+    const z = state.zone;
+    save();
+    renderZoneControls();
     $("#loading").classList.remove("hidden");
-    const [data] = await Promise.all([fetch(r.fichier).then((res) => res.json()), mapReady]);
+    if (!index) index = await fetch("data/dalles.json").then((r) => r.json());
+    CELL_KM = index.taille_km || 5;
+    const available = new Set(index.dalles);
+    const bbox = zoneBbox(z);
+    // dalles couvertes : à partir des 4 coins en LV95
+    const corners = [[bbox[0], bbox[1]], [bbox[2], bbox[1]], [bbox[0], bbox[3]], [bbox[2], bbox[3]]].map((c) => wgsToLv95(...c));
+    const s = CELL_KM * 1000;
+    // on néglige une dalle dans laquelle la zone ne déborde que de quelques mètres (< 250 m)
+    const EDGE = 250;
+    const emin = Math.min(...corners.map((c) => c[0])), emax = Math.max(...corners.map((c) => c[0]));
+    const nmin = Math.min(...corners.map((c) => c[1])), nmax = Math.max(...corners.map((c) => c[1]));
+    const e0 = Math.floor((emin + EDGE) / s), e1 = Math.floor((emax - EDGE) / s);
+    const n0 = Math.floor((nmin + EDGE) / s), n1 = Math.floor((nmax - EDGE) / s);
+    const cells = [], missing = new Set();
+    for (let e = e0; e <= e1; e++) for (let n = n0; n <= n1; n++) {
+      const k = `${e * CELL_KM}_${n * CELL_KM}`;
+      if (available.has(k)) cells.push(k); else missing.add(k);
+    }
+    const [parts] = await Promise.all([Promise.all(cells.map(loadCell)), mapReady]);
+    const inside = (c) => c[0] >= bbox[0] && c[0] <= bbox[2] && c[1] >= bbox[1] && c[1] <= bbox[3];
+    const features = [];
+    for (const part of parts) for (const f of part.features) {
+      const g = f.geometry.coordinates;
+      if (inside(g[0]) || inside(g[g.length - 1])) features.push(f);
+    }
+    const data = { type: "FeatureCollection", features };
+    zone = { bbox, missing, cells };
+    zoneId = `${z.centre.join(",")},${z.largeur}`;
     regionData = data;
     isoKey = null;
-    markDeadEnds(data, r);
+    markDeadEnds(data, zone);
     route.graph = null; route.graphLoose = null;
-    if (sharedPts) { state.routes[r.id] = sharedPts; save(); }
-    route.pts = state.routes[r.id] ? [...state.routes[r.id]] : [];
+    route.pts = [...(state.route || [])];
     if (map.getSource("chemins")) map.getSource("chemins").setData(data);
     else { map.addSource("chemins", { type: "geojson", data, tolerance: 0.2 }); addPathLayers(); addRouteLayers(); }
+    if (map.getSource("zone")) map.getSource("zone").setData(zoneOutline(bbox));
+    else {
+      map.addSource("zone", { type: "geojson", data: zoneOutline(bbox) });
+      map.addLayer({ id: "zone-hors", type: "fill", source: "zone", paint: { "fill-color": "#1f2a24", "fill-opacity": 0.18 } }, "c-spur");
+    }
     renderMarkers();
     applyBase();
     applyStyle();
-    const inside = (c) => c.lng > r.bbox[0] && c.lng < r.bbox[2] && c.lat > r.bbox[1] && c.lat < r.bbox[3];
+    renderZoneWarning(cells.length, missing.size);
+    const c = map.getCenter();
     if (sharedPts) {
-      const lons = sharedPts.map((p) => p[0]), lats = sharedPts.map((p) => p[1]);
       const line = route.res && route.res.line.length ? route.res.line : sharedPts;
-      lons.push(...line.map((p) => p[0])); lats.push(...line.map((p) => p[1]));
-      map.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]],
+      const all = [...sharedPts, ...line];
+      map.fitBounds([[Math.min(...all.map((p) => p[0])), Math.min(...all.map((p) => p[1]))],
+                     [Math.max(...all.map((p) => p[0])), Math.max(...all.map((p) => p[1]))]],
         { padding: { top: 40, left: 40, right: 40, bottom: 260 }, duration: 0, maxZoom: 16 });
       setRouteMode(true);
       toast("Parcours partagé chargé");
-    } else if (!fromHash || !inside(map.getCenter())) {
-      map.fitBounds([[r.bbox[0], r.bbox[1]], [r.bbox[2], r.bbox[3]]], { padding: 20, duration: 0 });
+    } else if (fit && !(fromHash && inside([c.lng, c.lat]))) {
+      map.fitBounds([[bbox[0], bbox[1]], [bbox[2], bbox[3]]], { padding: 20, duration: fromHash ? 0 : 600 });
     }
     fromHash = false;
     $("#loading").classList.add("hidden");
   }
 
+  // assombrit tout ce qui est hors de la zone
+  function zoneOutline(b) {
+    const world = [[-180, -85], [180, -85], [180, 85], [-180, 85], [-180, -85]];
+    const hole = [[b[0], b[1]], [b[0], b[3]], [b[2], b[3]], [b[2], b[1]], [b[0], b[1]]];
+    return { type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [world, hole] } };
+  }
+
+  function renderZoneWarning(nOk, nMissing) {
+    const el = $("#zone-warn");
+    if (!nMissing) { el.hidden = true; return; }
+    const rayon = Math.ceil(state.zone.largeur / 2);
+    el.hidden = false;
+    el.innerHTML = `<b>${nOk ? "Une partie de la zone n'est pas encore calculée" : "Cette zone n'est pas encore calculée"}</b>
+      (${nMissing} dalle${nMissing > 1 ? "s" : ""} de 5 km manquante${nMissing > 1 ? "s" : ""}).
+      Pour l'ajouter : sur GitHub, <a href="https://github.com/nicoMeynet/vtt-chemins/actions/workflows/ajouter-region.yml"
+      target="_blank" rel="noopener">Actions → « Ajouter une région »</a> → Run workflow, avec
+      lieu <code>${state.zone.centre[0].toFixed(5)},${state.zone.centre[1].toFixed(5)}</code> (centre de ${escapeHtml(state.zone.nom)})
+      et rayon <code>${rayon}</code>. Environ 10 à 20 min.
+      <button class="icon-btn" aria-label="Fermer">✕</button>`;
+    el.querySelector("button").onclick = () => { el.hidden = true; };
+  }
+  const escapeHtml = (t) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+  // --- recherche de ville (API geo.admin.ch) ---
+  let suggestions = [];
+  // Localités du gazetteer swisstopo : « Ort Bex (VD) - Bex » est centré sur le village,
+  // contrairement à la commune (gg25) centrée sur tout son territoire.
+  function placeLabel(label) {
+    const name = (label.match(/<b>(.*?)<\/b>/) || [, ""])[1];
+    const rest = label.replace(/<i>[^<]*<\/i>\s*/g, "").replace(/<b>.*?<\/b>/, "").replace(/<[^>]+>/g, "").trim();
+    const m = rest.match(/^\(([A-Z]{2})\)\s*-\s*(.*)$/);
+    if (!m) return name;
+    return m[2] && m[2] !== name ? `${name} (${m[1]}) – ${m[2]}` : `${name} (${m[1]})`;
+  }
+  async function searchPlaces(text) {
+    const url = "https://api3.geo.admin.ch/rest/services/api/SearchServer?type=locations&origins=gazetteer&limit=15&searchText=" +
+      encodeURIComponent(text);
+    const res = await fetch(url).then((r) => r.json()).catch(() => ({ results: [] }));
+    const rank = (r) => (r.attrs.objectclass === "TLM_SIEDLUNGSNAME" ? 0 : /AREAL/.test(r.attrs.objectclass) ? 2 : 1);
+    const seen = new Set();
+    return res.results.sort((a, b) => rank(a) - rank(b))
+      .map((r) => ({ nom: placeLabel(r.attrs.label), centre: [r.attrs.lon, r.attrs.lat] }))
+      .filter((x) => x.nom && !seen.has(x.nom) && seen.add(x.nom)).slice(0, 8);
+  }
+  let searchTimer;
+  $("#zone-ville").addEventListener("input", (e) => {
+    clearTimeout(searchTimer);
+    const v = e.target.value.trim();
+    const hit = suggestions.find((x) => x.nom === v);
+    if (hit) { choosePlace(hit); return; }
+    if (v.length < 2) return;
+    searchTimer = setTimeout(async () => {
+      suggestions = await searchPlaces(v);
+      $("#zone-suggestions").innerHTML = suggestions.map((x) => `<option value="${escapeHtml(x.nom)}">`).join("");
+    }, 250);
+  });
+  $("#zone-ville").addEventListener("keydown", async (e) => {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    const v = e.target.value.trim();
+    const hit = suggestions.find((x) => x.nom === v) || (await searchPlaces(v))[0];
+    if (hit) choosePlace(hit); else toast("Lieu introuvable");
+  });
+  $("#zone-ville").addEventListener("focus", (e) => e.target.select());
+  function choosePlace(p) {
+    $("#zone-ville").blur();
+    state.zone = { ...state.zone, nom: p.nom.replace(/\s*\([A-Z]{2}\).*$/, ""), centre: p.centre };
+    loadZone();
+  }
+  $("#zone-largeur").addEventListener("change", (e) => {
+    state.zone = { ...state.zone, largeur: Number(e.target.value) };
+    loadZone();
+  });
+  function renderZoneControls() {
+    $("#zone-ville").value = state.zone.nom;
+    const sel = $("#zone-largeur");
+    if (!sel.options.length) sel.innerHTML = WIDTHS.map((w) => `<option value="${w}">${w} km</option>`).join("");
+    if (!WIDTHS.includes(state.zone.largeur)) sel.insertAdjacentHTML("beforeend", `<option value="${state.zone.largeur}">${state.zone.largeur} km</option>`);
+    sel.value = String(state.zone.largeur);
+  }
+
   renderTypes(); markPreset(); renderLegend();
   mapReady.then(applyBase);
-  (async () => {
-    regions = await fetch("data/regions.json").then((r) => r.json());
-    $("#region").innerHTML = regions.map((r) =>
-      `<option value="${r.id}">${r.nom} (±${r.rayon_km} km)</option>`).join("");
-    $("#region").addEventListener("change", (e) => loadRegion(e.target.value));
-    // un lien #zoom/lat/lon choisit la région qui contient ce point
-    const h = location.hash.slice(1).split("/").map(Number);
-    const hit = h.length >= 3 && regions.find((r) =>
-      h[2] > r.bbox[0] && h[2] < r.bbox[2] && h[1] > r.bbox[1] && h[1] < r.bbox[3]);
-    if (shared) await loadRegion(shared.region, shared.pts);
-    else await loadRegion(hit ? hit.id : state.region);
-  })();
+  loadZone({ sharedPts: shared ? shared.pts : null });
 })();

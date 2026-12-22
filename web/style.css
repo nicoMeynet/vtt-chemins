@@ -23,10 +23,29 @@ html, body { margin: 0; height: 100%; overflow: hidden; }
   background: var(--bg); color: #fff;
 }
 .brand { font-weight: 700; letter-spacing: .02em; }
-.bar select {
-  flex: 1; min-width: 0; max-width: 260px; font: inherit; padding: 6px 8px;
-  border-radius: 8px; border: 0; background: #2f3d35; color: #fff;
+.zone { flex: 1; min-width: 0; max-width: 340px; display: flex; gap: 6px; }
+.zone input, .zone select {
+  font: inherit; font-size: 15px; padding: 6px 8px; border-radius: 8px; border: 0; background: #2f3d35; color: #fff;
 }
+.zone input { flex: 1; min-width: 0; }
+.zone input::placeholder { color: #aab5ad; }
+.zone select { flex: none; }
+.btn .sm { display: none; }
+@media (max-width: 720px) {
+  .bar { gap: 6px; padding: 0 8px; }
+  .btn { padding: 7px 10px; }
+  .btn .lg { display: none; }
+  .btn .sm { display: inline; }
+}
+.zone-warn {
+  position: fixed; z-index: 3; top: calc(var(--bar-h) + 8px); left: 56px; right: 356px; max-width: 560px;
+  background: #fff8e1; border: 1px solid #f0c36d; border-radius: 10px; padding: 8px 32px 8px 12px;
+  font-size: 13px; line-height: 1.4; box-shadow: 0 4px 14px rgba(0,0,0,.12);
+}
+.zone-warn[hidden] { display: none; }
+.zone-warn code { background: #f3e6c4; padding: 0 4px; border-radius: 4px; }
+.zone-warn .icon-btn { position: absolute; top: 4px; right: 4px; }
+@media (max-width: 720px) { .zone-warn { left: 8px; right: 8px; top: calc(var(--bar-h) + 6px); } }
 .btn-route { margin-left: auto; background: #2f3d35 !important; color: #fff !important; }
 .btn-route.on { background: #5b3cc4 !important; }
 .btn-route + .btn { margin-left: 0; }

@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       lieu:
-        description: "Localité suisse au centre de la zone (ex. Vionnaz, Champéry)"
+        description: "Localité suisse (ex. Vionnaz) ou coordonnées lon,lat (ex. 7.01020,46.25050)"
         required: true
       rayon:
         description: "Demi-côté du carré, en km"

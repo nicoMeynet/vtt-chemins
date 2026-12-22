@@ -6,17 +6,23 @@
   <meta name="theme-color" content="#1f2a24">
   <title>VTT Chemins – où passer en VTT</title>
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
   <header class="bar">
     <div class="brand">VTT&nbsp;Chemins</div>
-    <select id="region" aria-label="Région"></select>
-    <button id="toggle-route" class="btn btn-route" aria-pressed="false">Parcours</button>
+    <div class="zone">
+      <input id="zone-ville" type="search" list="zone-suggestions" autocomplete="off" spellcheck="false"
+             placeholder="Ville ou lieu" aria-label="Ville au centre de la zone">
+      <datalist id="zone-suggestions"></datalist>
+      <select id="zone-largeur" aria-label="Largeur de la zone"></select>
+    </div>
+    <button id="toggle-route" class="btn btn-route" aria-pressed="false"><span class="lg">Parcours</span><span class="sm">Tracé</span></button>
     <button id="toggle-panel" class="btn" aria-expanded="false" aria-controls="panel">Réglages</button>
   </header>
 
   <div id="map"></div>
+  <div id="zone-warn" class="zone-warn" role="status" hidden></div>
 
   <aside id="panel" class="panel" aria-label="Réglages">
     <section>
@@ -93,7 +99,7 @@
   <div id="loading" class="loading">Chargement des chemins…</div>
 
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-  <script src="route.js"></script>
-  <script src="app.js"></script>
+  <script src="route.js?v=5"></script>
+  <script src="app.js?v=5"></script>
 </body>
 </html>

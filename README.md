@@ -7,6 +7,8 @@ Carte web qui colore tous les chemins praticables à VTT autour d'une localité 
 
 ## Ce que fait l'app
 
+- **Zone** : tape une ville ou un lieu (recherche swisstopo) et choisis la largeur du carré (4 à 30 km), indépendamment.
+  La zone hors du carré est grisée.
 - Fond de carte national swisstopo (couleur, gris ou photo aérienne).
 - Chaque chemin est découpé en segments d'environ 50 m, avec leur pente calculée sur le modèle de terrain swissALTI3D (2 m).
 - Pour chaque type de chemin, tu choisis s'il est accepté et la pente max en **montée** et en **descente** :
@@ -39,10 +41,15 @@ Carte web qui colore tous les chemins praticables à VTT autour d'une localité 
   - **Export GPX** (avec altitudes) pour SuisseMobile, Garmin, Komoot…
 - Les réglages et le parcours sont mémorisés dans le navigateur. L'URL contient la position (`#zoom/lat/lon`) pour partager un endroit.
 
-## Ajouter une région
+## Données par dalles et zones non calculées
 
-Sur GitHub : **Actions → « Ajouter une région » → Run workflow**, puis indiquer une localité (ex. `Champéry`)
-et le rayon en km. Le calcul prend environ 10 à 20 minutes ; le site se met à jour tout seul.
+Les données sont précalculées en **dalles de 5 × 5 km** (`web/data/dalles/`, index `web/data/dalles.json`).
+L'app charge seulement les dalles qui couvrent la zone choisie. Si une partie de la zone n'est pas encore calculée,
+un bandeau l'indique, avec le lieu et le rayon à donner au workflow :
+
+Sur GitHub : **Actions → « Ajouter une région » → Run workflow**, avec un lieu (`Champéry`) ou des coordonnées
+`lon,lat` (`7.01020,46.25050`) et un rayon en km. Seules les dalles manquantes sont calculées (10 à 20 minutes),
+puis le site se met à jour tout seul.
 
 En local :
 
@@ -51,6 +58,8 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/python pipeline/build_region.py "Vionnaz" --rayon 10
 python3 -m http.server -d web 8000   # puis http://localhost:8000
 ```
+
+Couverture actuelle : Vionnaz ±10 km et Bex ±8 km.
 
 ## Données
 
