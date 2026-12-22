@@ -208,6 +208,17 @@
 
   // Impasses : recalculées seulement quand les chemins visibles changent (pas les pentes)
   let deadKey = null;
+  let deadStats = null;
+  function renderDeadInfo() {
+    const el = $("#dead-info");
+    if (!state.hideDeadEnds || !deadStats) {
+      el.textContent = "Se calcule avec les types cochés : décocher un type peut rendre d'autres chemins sans issue.";
+      return;
+    }
+    const km = (m) => Math.round(m / 1000);
+    el.textContent = `${km(deadStats.deadLen)} km masqués sur ${km(deadStats.visLen)} km (` +
+      `${Math.round(100 * deadStats.deadLen / Math.max(1, deadStats.visLen))} %), calculé avec les types cochés.`;
+  }
   function markDeadEnds() {
     if (!regionData) return;
     const key = state.hideDeadEnds
@@ -216,7 +227,7 @@
     if (key === deadKey) return;
     const fresh = deadKey === null; // données juste chargées : aucune marque à effacer
     deadKey = key;
-    if (fresh && key === "off") return;
+    if (fresh && key === "off") { renderDeadInfo(); return; }
     const feats = regionData.features;
     if (!state.hideDeadEnds) {
       feats.forEach((f) => { delete f.properties.de; });
@@ -230,8 +241,14 @@
           !(state.hideRestricted && p.r === 1900);
       };
       const dead = R.deadEnds(feats, visible, isOpen);
-      feats.forEach((f, i) => { if (dead[i]) f.properties.de = 1; else delete f.properties.de; });
+      let deadLen = 0, visLen = 0;
+      feats.forEach((f, i) => {
+        if (visible(f.properties)) visLen += f.properties.l;
+        if (dead[i]) { f.properties.de = 1; deadLen += f.properties.l; } else delete f.properties.de;
+      });
+      deadStats = { deadLen, visLen };
     }
+    renderDeadInfo();
     map.getSource("chemins").setData(regionData);
     route.graph = null; route.graphLoose = null;
   }
@@ -333,6 +350,7 @@
   bindCheck("#hide-closed", "hideClosed", applyStyle);
   bindCheck("#hide-restricted", "hideRestricted", applyStyle);
   bindCheck("#hide-dead-ends", "hideDeadEnds", applyStyle);
+  renderDeadInfo();
   bindCheck("#mtb-routes", "mtbRoutes", applyBase);
 
   document.querySelectorAll('input[name="mode"]').forEach((r) => {
