@@ -27,6 +27,8 @@ Carte web qui colore tous les chemins praticables à VTT autour d'une localité 
   L'itinéraire suit uniquement les chemins acceptés, dans un sens où la pente est dans tes limites
   (une montée à 30 % reste possible en descente si tu l'acceptes). Les points se déplacent en les glissant,
   un double-clic les supprime ; boutons Annuler, Inverser, Boucler, Effacer.
+  - **Partager** : crée un lien qui contient la région, les points et tes réglages (types de chemin, pentes, filtres) ;
+    la personne qui l'ouvre voit exactement le même tracé. Sur téléphone, le menu de partage s'ouvre ; sur ordinateur, le lien est copié.
   - Distance, montée, descente, pente max, et profil altimétrique coloré par pente (le survol montre le point sur la carte).
   - S'il n'existe aucun passage dans tes limites, l'app propose le meilleur tracé possible et marque en rouge les tronçons trop raides.
   - **Export GPX** (avec altitudes) pour SuisseMobile, Garmin, Komoot…
