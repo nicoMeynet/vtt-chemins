@@ -12,6 +12,7 @@
   <header class="bar">
     <div class="brand">VTT&nbsp;Chemins</div>
     <select id="region" aria-label="Région"></select>
+    <button id="toggle-route" class="btn btn-route" aria-pressed="false">Parcours</button>
     <button id="toggle-panel" class="btn" aria-expanded="false" aria-controls="panel">Réglages</button>
   </header>
 
@@ -65,9 +66,28 @@
     <p class="note">Données : swissTLM3D et swissALTI3D © swisstopo. Pente calculée sur des segments de ~50 m ; la pente max est mesurée sur 20 m. Hors de Suisse, aucune donnée.</p>
   </aside>
 
+  <div id="route-card" class="route-card" hidden>
+    <div class="route-head">
+      <strong>Parcours</strong>
+      <span id="profile-info" class="profile-info"></span>
+      <button id="route-close" class="icon-btn" aria-label="Terminer le tracé">✕</button>
+    </div>
+    <div id="route-stats"></div>
+    <div id="route-problems"></div>
+    <svg id="profile" aria-label="Profil altimétrique"></svg>
+    <div class="route-actions">
+      <button id="route-undo" class="chip">↶ Annuler</button>
+      <button id="route-reverse" class="chip">⇄ Inverser</button>
+      <button id="route-loop" class="chip">⟲ Boucler</button>
+      <button id="route-clear" class="chip">Effacer</button>
+      <button id="route-gpx" class="chip chip-main">GPX ↓</button>
+    </div>
+  </div>
+
   <div id="loading" class="loading">Chargement des chemins…</div>
 
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <script src="route.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

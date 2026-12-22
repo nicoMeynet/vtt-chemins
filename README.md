@@ -23,7 +23,14 @@ Carte web qui colore tous les chemins praticables à VTT autour d'une localité 
 - Mode « Pente » : dégradé de 0 à 55 %.
 - Filtres par revêtement (dur / naturel), chemins barrés, interdictions de circulation, et couche des itinéraires VTT officiels SuisseMobile.
 - Un clic sur un segment affiche son type, son revêtement, sa pente moyenne et max (sur 20 m) et ses altitudes.
-- Les réglages sont mémorisés dans le navigateur. L'URL contient la position (`#zoom/lat/lon`) pour partager un endroit.
+- **Tracer un parcours** (bouton « Parcours ») : touche la carte pour placer le départ, les étapes et l'arrivée.
+  L'itinéraire suit uniquement les chemins acceptés, dans un sens où la pente est dans tes limites
+  (une montée à 30 % reste possible en descente si tu l'acceptes). Les points se déplacent en les glissant,
+  un double-clic les supprime ; boutons Annuler, Inverser, Boucler, Effacer.
+  - Distance, montée, descente, pente max, et profil altimétrique coloré par pente (le survol montre le point sur la carte).
+  - S'il n'existe aucun passage dans tes limites, l'app propose le meilleur tracé possible et marque en rouge les tronçons trop raides.
+  - **Export GPX** (avec altitudes) pour SuisseMobile, Garmin, Komoot…
+- Les réglages et le parcours sont mémorisés dans le navigateur. L'URL contient la position (`#zoom/lat/lon`) pour partager un endroit.
 
 ## Ajouter une région
 
@@ -54,5 +61,6 @@ Toutes ces données sont des géodonnées ouvertes de la Confédération (© swi
 
 ## Prochaines étapes
 
-- Tracer un parcours en cliquant sur la carte, en suivant seulement les chemins acceptés (profil, distance, dénivelé, export GPX pour SuisseMobile ou un GPS).
+- Partager un parcours par lien.
+- Estimation du temps et de la batterie pour le VTT électrique.
 - Tuiles vectorielles (PMTiles) pour charger plus vite les grandes régions sur mobile.

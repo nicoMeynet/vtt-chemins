@@ -192,6 +192,7 @@
       ? [">=", ["get", "s"], 4]
       : ["all", [">", ["get", "s"], byType(1)], ["<=", ["get", "s"], byType(2)]];
     map.setFilter("fleches", ["all", base, ["has", "s"], arrows]);
+    invalidateGraph();
   }
 
   function applyBase() {
@@ -296,8 +297,267 @@
     }
   }
 
+  // --- tracé de parcours ----------------------------------------------------
+  const R = window.VTTRoute;
+  const route = { active: false, pts: [], markers: [], graph: null, res: null };
+  let regionData = null;
+  state.routes = state.routes || {};
+
+  function accept(p) {
+    const ty = state.types[p.t];
+    const no = { up: false, down: false };
+    if (!ty || !ty[0] || !state.belag[p.b]) return no;
+    if (state.hideClosed && p.r === 2000) return no;
+    if (state.hideRestricted && p.r === 1900) return no;
+    if (p.s === undefined) return { up: true, down: true };
+    return { up: p.s <= ty[1], down: p.s <= ty[2] };
+  }
+
+  // même filtre mais pentes ignorées : les tronçons trop raides sont pénalisés et marqués
+  function acceptLoose(p) {
+    const strict = accept(p);
+    const ty = state.types[p.t];
+    if (!ty || !ty[0] || !state.belag[p.b]) return strict;
+    if ((state.hideClosed && p.r === 2000) || (state.hideRestricted && p.r === 1900)) return strict;
+    return { up: true, down: true, upBad: !strict.up, downBad: !strict.down };
+  }
+
+  function getGraph(loose = false) {
+    const k = loose ? "graphLoose" : "graph";
+    if (!route[k] && regionData) route[k] = R.buildGraph(regionData.features, loose ? acceptLoose : accept);
+    return route[k];
+  }
+
+  function invalidateGraph() {
+    route.graph = null; route.graphLoose = null;
+    if (route.pts.length) recompute();
+  }
+
+  function addRouteLayers() {
+    map.addSource("parcours", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+    map.addSource("curseur", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+    if (!map.hasImage("fleche-route")) map.addImage("fleche-route", chevron("#ffffff", "#3d1f8f"), { pixelRatio: 2 });
+    map.addLayer({ id: "parcours-casing", type: "line", source: "parcours", filter: ["==", ["get", "k"], "ok"],
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: { "line-color": "#ffffff", "line-width": ["interpolate", ["linear"], ["zoom"], 11, 7, 16, 12] } });
+    map.addLayer({ id: "parcours-ligne", type: "line", source: "parcours", filter: ["==", ["get", "k"], "ok"],
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: { "line-color": "#5b3cc4", "line-width": ["interpolate", ["linear"], ["zoom"], 11, 4, 16, 7], "line-opacity": 0.9 } });
+    map.addLayer({ id: "parcours-trou", type: "line", source: "parcours", filter: ["==", ["get", "k"], "trou"],
+      paint: { "line-color": "#d62828", "line-width": 3, "line-dasharray": [1.5, 1.5] } });
+    map.addLayer({ id: "parcours-raide", type: "line", source: "parcours", filter: ["==", ["get", "k"], "raide"],
+      layout: { "line-cap": "round" },
+      paint: { "line-color": "#d62828", "line-width": ["interpolate", ["linear"], ["zoom"], 11, 4, 16, 7] } });
+    map.addLayer({ id: "parcours-sens", type: "symbol", source: "parcours", filter: ["==", ["get", "k"], "ok"],
+      layout: { "symbol-placement": "line", "symbol-spacing": 90, "icon-image": "fleche-route",
+                "icon-size": 0.8, "icon-rotation-alignment": "map", "icon-allow-overlap": true, "icon-ignore-placement": true } });
+    map.addLayer({ id: "curseur", type: "circle", source: "curseur",
+      paint: { "circle-radius": 7, "circle-color": "#5b3cc4", "circle-stroke-color": "#fff", "circle-stroke-width": 3 } });
+  }
+
+  function chevron(halo, color) {
+    const size = 32, c = document.createElement("canvas");
+    c.width = c.height = size;
+    const g = c.getContext("2d");
+    g.lineCap = "round"; g.lineJoin = "round";
+    const path = () => { g.beginPath(); g.moveTo(12, 9); g.lineTo(20, 16); g.lineTo(12, 23); };
+    g.strokeStyle = color; g.lineWidth = 8; path(); g.stroke();
+    g.strokeStyle = halo; g.lineWidth = 3.5; path(); g.stroke();
+    return g.getImageData(0, 0, size, size);
+  }
+
+  function markerEl(i, n) {
+    const el = document.createElement("div");
+    el.className = "wp" + (i === 0 ? " wp-start" : i === n - 1 && n > 1 ? " wp-end" : "");
+    el.textContent = i === 0 ? "A" : i === n - 1 && n > 1 ? "B" : String(i);
+    el.title = "Glisser pour déplacer · double-clic pour supprimer";
+    return el;
+  }
+
+  function renderMarkers() {
+    route.markers.forEach((m) => m.remove());
+    route.markers = route.pts.map((pt, i) => {
+      const el = markerEl(i, route.pts.length);
+      const m = new maplibregl.Marker({ element: el, draggable: true }).setLngLat(pt).addTo(map);
+      m.on("dragend", () => { const ll = m.getLngLat(); route.pts[i] = [ll.lng, ll.lat]; changed(); });
+      el.addEventListener("dblclick", (ev) => { ev.stopPropagation(); route.pts.splice(i, 1); changed(); });
+      return m;
+    });
+  }
+
+  function changed() {
+    state.routes[state.region] = route.pts; save();
+    renderMarkers(); recompute();
+  }
+
+  function recompute() {
+    const g = getGraph();
+    const fc = { type: "FeatureCollection", features: [] };
+    const res = { legs: [], dist: 0, up: 0, down: 0, maxSlope: 0, profile: [], line: [], problems: [] };
+    if (g && route.pts.length) {
+      const nodes = route.pts.map((p) => R.nearest(g, p));
+      nodes.forEach((n, i) => { if (n < 0) res.problems.push(`Le point ${markerEl(i, nodes.length).textContent} est loin de tout chemin accepté.`); });
+      for (let i = 0; i + 1 < nodes.length; i++) {
+        const a = nodes[i], b = nodes[i + 1];
+        const name = (j) => markerEl(j, nodes.length).textContent;
+        let gg = g;
+        let edges = a >= 0 && b >= 0 ? R.astar(g, a, b) : null;
+        if (!edges && a >= 0 && b >= 0) {
+          // repli : meilleur tracé en acceptant des tronçons trop raides
+          gg = getGraph(true);
+          const la = R.nearest(gg, route.pts[i]), lb = R.nearest(gg, route.pts[i + 1]);
+          edges = la >= 0 && lb >= 0 ? R.astar(gg, la, lb) : null;
+          if (edges) res.legStartZ = gg.z[la];
+        }
+        if (!edges) {
+          fc.features.push({ type: "Feature", properties: { k: "trou" },
+            geometry: { type: "LineString", coordinates: [route.pts[i], route.pts[i + 1]] } });
+          if (a >= 0 && b >= 0) res.problems.push(`Aucun chemin accepté ne relie ${name(i)} et ${name(i + 1)}.`);
+          continue;
+        }
+        const s = R.summarize(edges, gg === g ? g.z[a] : res.legStartZ);
+        if (s.badLen > 0) {
+          res.problems.push(`Pas de passage dans tes limites entre ${name(i)} et ${name(i + 1)} : ` +
+            `le meilleur tracé a ${Math.round(s.badLen)} m trop raides (en rouge).`);
+          s.badLines.forEach((c) => fc.features.push({ type: "Feature", properties: { k: "raide" },
+            geometry: { type: "LineString", coordinates: c } }));
+        }
+        const off = res.dist;
+        s.profile.forEach((pt) => res.profile.push([pt[0] + off, ...pt.slice(1)]));
+        res.dist += s.dist; res.up += s.up; res.down += s.down;
+        res.maxSlope = Math.max(res.maxSlope, s.maxSlope);
+        res.line.push(...s.line);
+        if (s.line.length > 1) fc.features.push({ type: "Feature", properties: { k: "ok" },
+          geometry: { type: "LineString", coordinates: s.line } });
+      }
+    }
+    route.res = res;
+    if (map.getSource("parcours")) map.getSource("parcours").setData(fc);
+    renderRouteCard();
+  }
+
+  const fmtKm = (m) => (m / 1000).toFixed(m < 10000 ? 2 : 1).replace(".", ",") + " km";
+
+  function renderRouteCard() {
+    const card = $("#route-card");
+    card.hidden = !route.active;
+    const r = route.res;
+    const n = route.pts.length;
+    $("#route-stats").innerHTML = n < 2
+      ? `<p class="note">${n === 0 ? "Touche la carte pour placer le départ." : "Touche la carte pour placer l'arrivée ou une étape."}
+         Les points se déplacent en les glissant ; double-clic pour en supprimer un.</p>`
+      : `<div class="stats">
+          <div><b>${fmtKm(r.dist)}</b><span>distance</span></div>
+          <div><b>${Math.round(r.up)} m</b><span>montée</span></div>
+          <div><b>${Math.round(r.down)} m</b><span>descente</span></div>
+          <div><b>${r.maxSlope.toFixed(0)} %</b><span>pente max</span></div>
+        </div>`;
+    $("#route-problems").innerHTML = r && r.problems.length
+      ? r.problems.map((p) => `<p class="warn">${p}</p>`).join("") : "";
+    drawProfile();
+    $("#route-undo").disabled = !n;
+    $("#route-loop").disabled = n < 2;
+    $("#route-reverse").disabled = n < 2;
+    $("#route-gpx").disabled = !(r && r.line.length > 1);
+    $("#route-clear").disabled = !n;
+  }
+
+  function drawProfile() {
+    const svg = $("#profile");
+    const pr = route.res ? route.res.profile : [];
+    if (pr.length < 2) { svg.innerHTML = ""; svg.style.display = "none"; return; }
+    svg.style.display = "block";
+    const W = Math.max(200, Math.round(svg.clientWidth || 440)), H = 96, pad = { l: 34, r: 6, t: 8, b: 16 };
+    const dmax = pr[pr.length - 1][0] || 1;
+    let zmin = Math.min(...pr.map((p) => p[1])), zmax = Math.max(...pr.map((p) => p[1]));
+    if (zmax - zmin < 50) { const m = (zmax + zmin) / 2; zmin = m - 25; zmax = m + 25; }
+    const x = (d) => pad.l + (d / dmax) * (W - pad.l - pad.r);
+    const y = (z) => pad.t + (1 - (z - zmin) / (zmax - zmin)) * (H - pad.t - pad.b);
+    const slopeColor = (gr) => {
+      if (gr === null) return COLORS.na;
+      const a = Math.abs(gr);
+      let c = SLOPE_STOPS[0][1];
+      for (const [v, col] of SLOPE_STOPS) if (a >= v) c = col;
+      return c;
+    };
+    let bars = "";
+    for (let i = 1; i < pr.length; i++) {
+      const [d0, z0] = pr[i - 1], [d1, z1, , , gr] = pr[i];
+      bars += `<path d="M${x(d0)},${H - pad.b} L${x(d0)},${y(z0)} L${x(d1)},${y(z1)} L${x(d1)},${H - pad.b}Z" fill="${slopeColor(gr)}" />`;
+    }
+    const line = pr.map((p, i) => `${i ? "L" : "M"}${x(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}`).join("");
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+    svg.innerHTML = `${bars}<path d="${line}" fill="none" stroke="#1d1f1c" stroke-width="1.5"/>
+      <text x="2" y="${pad.t + 8}" class="ax">${Math.round(zmax)} m</text>
+      <text x="2" y="${H - pad.b}" class="ax">${Math.round(zmin)} m</text>
+      <text x="${W - pad.r}" y="${H - 3}" class="ax" text-anchor="end">${fmtKm(dmax)}</text>
+      <line id="pcur" y1="${pad.t}" y2="${H - pad.b}" stroke="#5b3cc4" stroke-width="1.5" visibility="hidden"/>`;
+    svg.onpointermove = (ev) => {
+      const rect = svg.getBoundingClientRect();
+      const d = ((ev.clientX - rect.left) / rect.width * W - pad.l) / (W - pad.l - pad.r) * dmax;
+      let i = pr.findIndex((p) => p[0] >= d); if (i < 0) i = pr.length - 1;
+      const p = pr[i];
+      const cur = svg.querySelector("#pcur");
+      cur.setAttribute("x1", x(p[0])); cur.setAttribute("x2", x(p[0])); cur.setAttribute("visibility", "visible");
+      $("#profile-info").textContent = `${fmtKm(p[0])} · ${Math.round(p[1])} m` +
+        (p[4] !== null ? ` · ${p[4] > 0 ? "+" : ""}${p[4]} %` : "");
+      map.getSource("curseur").setData({ type: "Point", coordinates: [p[2], p[3]] });
+    };
+    svg.onpointerleave = () => {
+      svg.querySelector("#pcur").setAttribute("visibility", "hidden");
+      $("#profile-info").textContent = "";
+      map.getSource("curseur").setData({ type: "FeatureCollection", features: [] });
+    };
+  }
+
+  function exportGpx() {
+    const r = route.res;
+    if (!r || r.line.length < 2) return;
+    const name = `VTT Chemins – ${regions.find((x) => x.id === state.region)?.nom || ""} – ${new Date().toLocaleDateString("fr-CH")}`;
+    const esc = (t) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+    const pts = r.profile.map((p) =>
+      `<trkpt lat="${p[3].toFixed(6)}" lon="${p[2].toFixed(6)}"><ele>${p[1].toFixed(1)}</ele></trkpt>`).join("\n      ");
+    const gpx = `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="VTT Chemins" xmlns="http://www.topografix.com/GPX/1/1">
+  <metadata><name>${esc(name)}</name></metadata>
+  <trk><name>${esc(name)}</name><type>cycling</type>
+    <trkseg>
+      ${pts}
+    </trkseg>
+  </trk>
+</gpx>
+`;
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([gpx], { type: "application/gpx+xml" }));
+    a.download = `vtt-${state.region}-${new Date().toISOString().slice(0, 10)}.gpx`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+
+  function setRouteMode(on) {
+    route.active = on;
+    $("#toggle-route").classList.toggle("on", on);
+    $("#toggle-route").setAttribute("aria-pressed", String(on));
+    document.body.classList.toggle("routing", on);
+    if (on && window.matchMedia("(max-width: 720px)").matches) togglePanel(false);
+    renderRouteCard();
+  }
+
+  $("#toggle-route").addEventListener("click", () => setRouteMode(!route.active));
+  $("#route-undo").addEventListener("click", () => { route.pts.pop(); changed(); });
+  $("#route-loop").addEventListener("click", () => { route.pts.push([...route.pts[0]]); changed(); });
+  $("#route-reverse").addEventListener("click", () => { route.pts.reverse(); changed(); });
+  $("#route-clear").addEventListener("click", () => { route.pts = []; changed(); });
+  $("#route-gpx").addEventListener("click", exportGpx);
+  $("#route-close").addEventListener("click", () => setRouteMode(false));
+
   // --- popup ----------------------------------------------------------------
   map.on("click", (e) => {
+    if (route.active) {
+      route.pts.push([e.lngLat.lng, e.lngLat.lat]);
+      changed();
+      return;
+    }
     const feats = map.queryRenderedFeatures(
       [[e.point.x - 8, e.point.y - 8], [e.point.x + 8, e.point.y + 8]], { layers: LINE_LAYERS });
     if (!feats.length) return;
@@ -344,8 +604,12 @@
     $("#region").value = r.id;
     $("#loading").classList.remove("hidden");
     const [data] = await Promise.all([fetch(r.fichier).then((res) => res.json()), mapReady]);
+    regionData = data;
+    route.graph = null; route.graphLoose = null;
+    route.pts = state.routes[r.id] ? [...state.routes[r.id]] : [];
     if (map.getSource("chemins")) map.getSource("chemins").setData(data);
-    else { map.addSource("chemins", { type: "geojson", data, tolerance: 0.2 }); addPathLayers(); }
+    else { map.addSource("chemins", { type: "geojson", data, tolerance: 0.2 }); addPathLayers(); addRouteLayers(); }
+    renderMarkers();
     applyBase();
     applyStyle();
     const inside = (c) => c.lng > r.bbox[0] && c.lng < r.bbox[2] && c.lat > r.bbox[1] && c.lat < r.bbox[3];

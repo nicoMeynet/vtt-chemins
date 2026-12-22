@@ -1,0 +1,165 @@
+/* Moteur d'itinéraire : graphe des segments acceptés + A*.
+ *
+ * Chaque segment est dessiné dans le sens de la descente (voir pipeline/build_region.py) :
+ * le parcourir dans le sens de sa géométrie = descendre, à l'envers = monter.
+ */
+(() => {
+  "use strict";
+
+  const CLIMB_WEIGHT = 3;  // 1 m de montée « coûte » comme 3 m de plat
+  const BAD_PENALTY = 25;  // un tronçon hors limites coûte 25× sa longueur
+
+  const key = (c) => c[0].toFixed(6) + "," + c[1].toFixed(6);
+
+  function haversine(a, b) {
+    const R = 6371000, rad = Math.PI / 180;
+    const dLat = (b[1] - a[1]) * rad, dLon = (b[0] - a[0]) * rad;
+    const s = Math.sin(dLat / 2) ** 2 + Math.cos(a[1] * rad) * Math.cos(b[1] * rad) * Math.sin(dLon / 2) ** 2;
+    return 2 * R * Math.asin(Math.sqrt(s));
+  }
+
+  class Heap {
+    constructor() { this.a = []; }
+    get size() { return this.a.length; }
+    push(item, pri) {
+      const a = this.a; a.push([pri, item]);
+      let i = a.length - 1;
+      while (i > 0) {
+        const p = (i - 1) >> 1;
+        if (a[p][0] <= a[i][0]) break;
+        [a[p], a[i]] = [a[i], a[p]]; i = p;
+      }
+    }
+    pop() {
+      const a = this.a, top = a[0], last = a.pop();
+      if (a.length) {
+        a[0] = last;
+        let i = 0;
+        for (;;) {
+          const l = 2 * i + 1, r = l + 1;
+          let m = i;
+          if (l < a.length && a[l][0] < a[m][0]) m = l;
+          if (r < a.length && a[r][0] < a[m][0]) m = r;
+          if (m === i) break;
+          [a[m], a[i]] = [a[i], a[m]]; i = m;
+        }
+      }
+      return top[1];
+    }
+  }
+
+  /**
+   * @param features  segments GeoJSON de la région
+   * @param accept    (props) => {up, down, upBad?, downBad?} – sens autorisés pour ce segment ;
+   *                  « Bad » = autorisé mais hors limites (fortement pénalisé, signalé en rouge)
+   */
+  function buildGraph(features, accept) {
+    const ids = new Map();
+    const coords = [];
+    const z = [];
+    const adj = [];
+    const node = (c, alt) => {
+      const k = key(c);
+      let i = ids.get(k);
+      if (i === undefined) {
+        i = coords.length; ids.set(k, i); coords.push(c); z.push(alt); adj.push([]);
+      } else if (z[i] === undefined && alt !== undefined) z[i] = alt;
+      return i;
+    };
+    for (const f of features) {
+      const p = f.properties;
+      const ok = accept(p);
+      if (!ok.up && !ok.down) continue;
+      const g = f.geometry.coordinates;
+      const top = node(g[0], p.zh);           // début = point haut
+      const bottom = node(g[g.length - 1], p.zb);
+      if (top === bottom) continue;
+      const dz = p.zh !== undefined ? p.zh - p.zb : 0;
+      const pen = (bad) => (bad ? BAD_PENALTY : 1);
+      if (ok.down) adj[top].push({ from: top, to: bottom, cost: p.l * pen(ok.downBad), f, rev: false,
+                                   up: 0, down: dz, bad: !!ok.downBad });
+      if (ok.up) adj[bottom].push({ from: bottom, to: top, cost: (p.l + CLIMB_WEIGHT * dz) * pen(ok.upBad), f, rev: true,
+                                    up: dz, down: 0, bad: !!ok.upBad });
+    }
+    return { coords, z, adj };
+  }
+
+  /** Nœud le plus proche ayant au moins une arête praticable. */
+  function nearest(graph, lngLat, maxDist = 400) {
+    let best = -1, bd = Infinity;
+    const { coords, adj } = graph;
+    const lat = lngLat[1] * Math.PI / 180, kx = Math.cos(lat);
+    for (let i = 0; i < coords.length; i++) {
+      if (!adj[i].length) continue;
+      const dx = (coords[i][0] - lngLat[0]) * kx, dy = coords[i][1] - lngLat[1];
+      const d = dx * dx + dy * dy;
+      if (d < bd) { bd = d; best = i; }
+    }
+    if (best < 0 || haversine(coords[best], lngLat) > maxDist) return -1;
+    return best;
+  }
+
+  /** A* entre deux nœuds ; renvoie la liste des arêtes ou null. */
+  function astar(graph, from, to) {
+    if (from === to) return [];
+    const { coords, adj } = graph;
+    const g = new Map([[from, 0]]);
+    const prev = new Map();
+    const heap = new Heap();
+    const goal = coords[to];
+    heap.push(from, haversine(coords[from], goal));
+    const done = new Set();
+    while (heap.size) {
+      const u = heap.pop();
+      if (u === to) break;
+      if (done.has(u)) continue;
+      done.add(u);
+      const gu = g.get(u);
+      for (const e of adj[u]) {
+        const ng = gu + e.cost;
+        if (ng < (g.get(e.to) ?? Infinity)) {
+          g.set(e.to, ng); prev.set(e.to, e);
+          heap.push(e.to, ng + haversine(coords[e.to], goal));
+        }
+      }
+    }
+    if (!prev.has(to)) return null;
+    const path = [];
+    for (let v = to; v !== from;) {
+      const e = prev.get(v); path.push(e); v = e.from;
+    }
+    return path.reverse();
+  }
+
+  /** Assemble la géométrie, le profil et les statistiques d'une liste d'arêtes. */
+  function summarize(edges, startZ) {
+    const line = [];
+    const profile = []; // [distance m, altitude m, lon, lat, pente signée %]
+    let dist = 0, up = 0, down = 0, maxSlope = 0, zCur = startZ;
+    for (const e of edges) {
+      const p = e.f.properties;
+      let c = e.f.geometry.coordinates;
+      if (e.rev) c = [...c].reverse();
+      const zA = e.rev ? p.zb : p.zh, zB = e.rev ? p.zh : p.zb;
+      const segLen = p.l;
+      let acc = 0;
+      const total = c.slice(1).reduce((s, pt, i) => s + haversine(c[i], pt), 0) || 1;
+      c.forEach((pt, i) => {
+        if (i > 0) acc += haversine(c[i - 1], pt);
+        if (line.length && i === 0) return;
+        line.push(pt);
+        const zz = zA !== undefined ? zA + (zB - zA) * (acc / total) : zCur;
+        const grade = p.s === undefined ? null : (e.rev ? p.s : -p.s);
+        profile.push([dist + acc * (segLen / total), zz, pt[0], pt[1], grade]);
+      });
+      dist += segLen; up += e.up; down += e.down;
+      if (p.s !== undefined) maxSlope = Math.max(maxSlope, p.s);
+      if (zB !== undefined) zCur = zB;
+    }
+    const bad = edges.filter((e) => e.bad);
+    return { line, profile, dist, up, down, maxSlope, badLen: bad.reduce((a, e) => a + e.f.properties.l, 0),
+             badLines: bad.map((e) => e.f.geometry.coordinates) };
+  }
+
+  window.VTTRoute = { buildGraph, nearest, astar, summarize, haversine };
+})();
