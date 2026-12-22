@@ -161,5 +161,49 @@
              badLines: bad.map((e) => e.f.geometry.coordinates) };
   }
 
-  window.VTTRoute = { buildGraph, nearest, astar, summarize, haversine };
+  /**
+   * Impasses : élague itérativement les segments dont une extrémité ne mène nulle part
+   * (nœud de degré 1). Il reste les chemins qui relient au moins deux autres chemins,
+   * boucles comprises. Les extrémités « ouvertes » (bord de la région) ne sont pas élaguées.
+   * @returns Uint8Array, 1 = segment dans une impasse
+   */
+  function deadEnds(features, visible, isOpen) {
+    const ids = new Map();
+    const deg = [];
+    const open = [];
+    const inc = []; // segments incidents à chaque nœud
+    const ends = new Int32Array(features.length * 2).fill(-1);
+    const node = (c) => {
+      const k = key(c);
+      let i = ids.get(k);
+      if (i === undefined) { i = deg.length; ids.set(k, i); deg.push(0); inc.push([]); open.push(isOpen(c)); }
+      return i;
+    };
+    const out = new Uint8Array(features.length);
+    features.forEach((f, fi) => {
+      if (!visible(f.properties)) return;
+      const g = f.geometry.coordinates;
+      const a = node(g[0]), b = node(g[g.length - 1]);
+      if (a === b) return; // petite boucle fermée : on la garde
+      ends[2 * fi] = a; ends[2 * fi + 1] = b;
+      deg[a]++; deg[b]++; inc[a].push(fi); inc[b].push(fi);
+    });
+    const removed = new Uint8Array(features.length);
+    const stack = [];
+    deg.forEach((d, i) => { if (d === 1 && !open[i]) stack.push(i); });
+    while (stack.length) {
+      const n = stack.pop();
+      if (deg[n] !== 1) continue;
+      const fi = inc[n].find((x) => !removed[x]);
+      if (fi === undefined) continue;
+      removed[fi] = 1; out[fi] = 1;
+      const a = ends[2 * fi], b = ends[2 * fi + 1];
+      deg[a]--; deg[b]--;
+      const other = a === n ? b : a;
+      if (deg[other] === 1 && !open[other]) stack.push(other);
+    }
+    return out;
+  }
+
+  window.VTTRoute = { buildGraph, nearest, astar, summarize, haversine, deadEnds };
 })();

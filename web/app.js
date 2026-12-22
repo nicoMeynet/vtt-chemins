@@ -25,6 +25,7 @@
     belag: { 0: true, 1: true, 2: true },
     hideClosed: true,
     hideRestricted: false,
+    hideDeadEnds: false,
     mtbRoutes: false,
     mode: "ok",
     fond: "gris",
@@ -77,7 +78,9 @@
     const b = q.get("b") || "";
     if (/^[01]{3}$/.test(b)) [0, 1, 2].forEach((i) => { state.belag[i] = b[i] === "1"; });
     const l = q.get("l") || "";
-    if (/^[01]{2}$/.test(l)) { state.hideClosed = l[0] === "1"; state.hideRestricted = l[1] === "1"; }
+    if (/^[01]{2,3}$/.test(l)) {
+      state.hideClosed = l[0] === "1"; state.hideRestricted = l[1] === "1"; state.hideDeadEnds = l[2] === "1";
+    }
     save();
     history.replaceState(null, "", location.pathname + location.hash);
     return { region: q.get("r"), pts };
@@ -147,6 +150,7 @@
       ["in", ["get", "b"], ["literal", belag]]];
     if (state.hideClosed) f.push(["!=", ["get", "r"], 2000]);
     if (state.hideRestricted) f.push(["!=", ["get", "r"], 1900]);
+    if (state.hideDeadEnds) f.push(["!=", ["get", "de"], 1]);
     return f;
   }
 
@@ -202,8 +206,39 @@
     return g.getImageData(0, 0, size, size);
   }
 
+  // Impasses : recalculées seulement quand les chemins visibles changent (pas les pentes)
+  let deadKey = null;
+  function markDeadEnds() {
+    if (!regionData) return;
+    const key = state.hideDeadEnds
+      ? JSON.stringify([state.region, TYPES.map((t) => state.types[t.id][0]), state.belag, state.hideClosed, state.hideRestricted])
+      : "off";
+    if (key === deadKey) return;
+    const fresh = deadKey === null; // données juste chargées : aucune marque à effacer
+    deadKey = key;
+    if (fresh && key === "off") return;
+    const feats = regionData.features;
+    if (!state.hideDeadEnds) {
+      feats.forEach((f) => { delete f.properties.de; });
+    } else {
+      const r = regions.find((x) => x.id === state.region);
+      const m = 0.0004, b = r.bbox; // ~40 m : un chemin coupé au bord de la région n'est pas une impasse
+      const isOpen = (c) => c[0] < b[0] + m || c[0] > b[2] - m || c[1] < b[1] + m || c[1] > b[3] - m;
+      const visible = (p) => {
+        const ty = state.types[p.t];
+        return ty && ty[0] && state.belag[p.b] && !(state.hideClosed && p.r === 2000) &&
+          !(state.hideRestricted && p.r === 1900);
+      };
+      const dead = R.deadEnds(feats, visible, isOpen);
+      feats.forEach((f, i) => { if (dead[i]) f.properties.de = 1; else delete f.properties.de; });
+    }
+    map.getSource("chemins").setData(regionData);
+    route.graph = null; route.graphLoose = null;
+  }
+
   function applyStyle() {
     if (!map.getSource("chemins")) return;
+    markDeadEnds();
     const base = baseFilter();
     const color = colorExpr();
     for (const t of TYPES) {
@@ -297,6 +332,7 @@
   };
   bindCheck("#hide-closed", "hideClosed", applyStyle);
   bindCheck("#hide-restricted", "hideRestricted", applyStyle);
+  bindCheck("#hide-dead-ends", "hideDeadEnds", applyStyle);
   bindCheck("#mtb-routes", "mtbRoutes", applyBase);
 
   document.querySelectorAll('input[name="mode"]').forEach((r) => {
@@ -337,6 +373,7 @@
     if (!ty || !ty[0] || !state.belag[p.b]) return no;
     if (state.hideClosed && p.r === 2000) return no;
     if (state.hideRestricted && p.r === 1900) return no;
+    if (state.hideDeadEnds && p.de) return no;
     if (p.s === undefined) return { up: true, down: true };
     return { up: p.s <= ty[1], down: p.s <= ty[2] };
   }
@@ -347,6 +384,7 @@
     const ty = state.types[p.t];
     if (!ty || !ty[0] || !state.belag[p.b]) return strict;
     if ((state.hideClosed && p.r === 2000) || (state.hideRestricted && p.r === 1900)) return strict;
+    if (state.hideDeadEnds && p.de) return strict;
     return { up: true, down: true, upBad: !strict.up, downBad: !strict.down };
   }
 
@@ -567,7 +605,7 @@
     const pts = route.pts.map((p) => `${p[0].toFixed(5)},${p[1].toFixed(5)}`).join(";");
     const c = TYPES.map((t) => { const [on, u, d] = state.types[t.id]; return `${on ? 1 : 0}.${u}.${d}`; }).join("_");
     const b = [0, 1, 2].map((i) => (state.belag[i] ? 1 : 0)).join("");
-    const l = `${state.hideClosed ? 1 : 0}${state.hideRestricted ? 1 : 0}`;
+    const l = [state.hideClosed, state.hideRestricted, state.hideDeadEnds].map((x) => (x ? 1 : 0)).join("");
     let q = `?r=${encodeURIComponent(state.region)}&p=${pts}&c=${c}&b=${b}&l=${l}`;
     if (state.preset) q += `&pr=${state.preset}`;
     return location.origin + location.pathname + q;
@@ -664,6 +702,7 @@
     $("#loading").classList.remove("hidden");
     const [data] = await Promise.all([fetch(r.fichier).then((res) => res.json()), mapReady]);
     regionData = data;
+    deadKey = null;
     route.graph = null; route.graphLoose = null;
     if (sharedPts) { state.routes[r.id] = sharedPts; save(); }
     route.pts = state.routes[r.id] ? [...state.routes[r.id]] : [];
