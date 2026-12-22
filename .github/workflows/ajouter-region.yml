@@ -1,0 +1,49 @@
+name: Ajouter une région
+
+on:
+  workflow_dispatch:
+    inputs:
+      lieu:
+        description: "Localité suisse au centre de la zone (ex. Vionnaz, Champéry)"
+        required: true
+      rayon:
+        description: "Demi-côté du carré, en km"
+        required: true
+        default: "10"
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: data
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Calculer les chemins et les pentes
+        env:
+          LIEU: ${{ inputs.lieu }}
+          RAYON: ${{ inputs.rayon }}
+        run: python pipeline/build_region.py "$LIEU" --rayon "$RAYON"
+      - name: Enregistrer les données
+        env:
+          LIEU: ${{ inputs.lieu }}
+          RAYON: ${{ inputs.rayon }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add web/data
+          git commit -m "Région : $LIEU (±$RAYON km)" || { echo "Rien à enregistrer"; exit 0; }
+          git push
+          gh workflow run pages.yml

@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1f2a24">
+  <title>VTT Chemins – où passer en VTT</title>
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="bar">
+    <div class="brand">VTT&nbsp;Chemins</div>
+    <select id="region" aria-label="Région"></select>
+    <button id="toggle-panel" class="btn" aria-expanded="false" aria-controls="panel">Réglages</button>
+  </header>
+
+  <div id="map"></div>
+
+  <aside id="panel" class="panel" aria-label="Réglages">
+    <section>
+      <h2>Profil</h2>
+      <div class="presets">
+        <button class="chip" data-preset="ebike">VTT électrique</button>
+        <button class="chip" data-preset="muscle">VTT musculaire</button>
+        <button class="chip" data-preset="cool">Tranquille</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>Chemins acceptés <span class="hint">pente max en %</span></h2>
+      <div class="types-head"><span></span><span>Montée</span><span>Descente</span></div>
+      <div id="types"></div>
+    </section>
+
+    <section>
+      <h2>Revêtement</h2>
+      <label class="check"><input type="checkbox" data-belag="1"> Dur (goudron, béton)</label>
+      <label class="check"><input type="checkbox" data-belag="2"> Naturel (gravier, terre)</label>
+      <label class="check"><input type="checkbox" data-belag="0"> Inconnu</label>
+    </section>
+
+    <section>
+      <h2>Légalité</h2>
+      <label class="check"><input type="checkbox" id="hide-closed"> Masquer les chemins barrés</label>
+      <label class="check"><input type="checkbox" id="hide-restricted"> Masquer les « interdictions générales de circulation »</label>
+      <label class="check"><input type="checkbox" id="mtb-routes"> Afficher les itinéraires VTT officiels (SuisseMobile)</label>
+      <p class="note">L'interdiction générale de circulation concerne souvent les véhicules à moteur : le vélo y est fréquemment toléré, vérifie la signalisation. En Valais et dans le canton de Vaud, des sentiers peuvent être interdits aux VTT localement.</p>
+    </section>
+
+    <section>
+      <h2>Affichage</h2>
+      <div class="seg" role="radiogroup">
+        <label><input type="radio" name="mode" value="ok"> Praticabilité</label>
+        <label><input type="radio" name="mode" value="pente"> Pente</label>
+      </div>
+      <div class="seg" role="radiogroup">
+        <label><input type="radio" name="fond" value="couleur"> Carte</label>
+        <label><input type="radio" name="fond" value="gris"> Carte grise</label>
+        <label><input type="radio" name="fond" value="photo"> Photo</label>
+      </div>
+    </section>
+
+    <section id="legend"></section>
+    <p class="note">Données : swissTLM3D et swissALTI3D © swisstopo. Pente calculée sur des segments de ~50 m ; la pente max est mesurée sur 20 m. Hors de Suisse, aucune donnée.</p>
+  </aside>
+
+  <div id="loading" class="loading">Chargement des chemins…</div>
+
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
