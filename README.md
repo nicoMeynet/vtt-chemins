@@ -61,6 +61,5 @@ Toutes ces données sont des géodonnées ouvertes de la Confédération (© swi
 
 ## Prochaines étapes
 
-- Partager un parcours par lien.
 - Estimation du temps et de la batterie pour le VTT électrique.
 - Tuiles vectorielles (PMTiles) pour charger plus vite les grandes régions sur mobile.

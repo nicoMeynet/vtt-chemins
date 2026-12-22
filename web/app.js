@@ -59,6 +59,31 @@
   for (const t of TYPES) if (!state.types[t.id]) state.types[t.id] = [...PRESETS.ebike[t.id]];
   const save = () => localStorage.setItem(KEY, JSON.stringify(state));
 
+  // --- parcours partagé : ?r=région&p=lon,lat;lon,lat&c=réglages ------------
+  // Les réglages du lien remplacent les tiens, pour retrouver exactement le même tracé.
+  const shared = (() => {
+    const q = new URLSearchParams(location.search);
+    if (!q.get("p")) return null;
+    const pts = q.get("p").split(";").map((x) => x.split(",").map(Number))
+      .filter((x) => x.length === 2 && x.every(Number.isFinite));
+    if (!pts.length) return null;
+    const c = (q.get("c") || "").split("_");
+    if (c.length === TYPES.length) {
+      TYPES.forEach((t, i) => {
+        const v = c[i].split(".").map(Number);
+        if (v.length === 3 && v.every(Number.isFinite)) state.types[t.id] = [v[0] === 1, v[1], v[2]];
+      });
+      state.preset = PRESETS[q.get("pr")] ? q.get("pr") : null;
+    }
+    const b = q.get("b") || "";
+    if (/^[01]{3}$/.test(b)) [0, 1, 2].forEach((i) => { state.belag[i] = b[i] === "1"; });
+    const l = q.get("l") || "";
+    if (/^[01]{2}$/.test(l)) { state.hideClosed = l[0] === "1"; state.hideRestricted = l[1] === "1"; }
+    save();
+    history.replaceState(null, "", location.pathname + location.hash);
+    return { region: q.get("r"), pts };
+  })();
+
   // --- carte ----------------------------------------------------------------
   const wmts = (layer, ext = "jpeg") =>
     `https://wmts.geo.admin.ch/1.0.0/${layer}/default/current/3857/{z}/{x}/{y}.${ext}`;
@@ -459,6 +484,7 @@
     $("#route-loop").disabled = n < 2;
     $("#route-reverse").disabled = n < 2;
     $("#route-gpx").disabled = !(r && r.line.length > 1);
+    $("#route-share").disabled = n < 2;
     $("#route-clear").disabled = !n;
   }
 
@@ -534,6 +560,35 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
 
+  function shareUrl() {
+    const pts = route.pts.map((p) => `${p[0].toFixed(5)},${p[1].toFixed(5)}`).join(";");
+    const c = TYPES.map((t) => { const [on, u, d] = state.types[t.id]; return `${on ? 1 : 0}.${u}.${d}`; }).join("_");
+    const b = [0, 1, 2].map((i) => (state.belag[i] ? 1 : 0)).join("");
+    const l = `${state.hideClosed ? 1 : 0}${state.hideRestricted ? 1 : 0}`;
+    let q = `?r=${encodeURIComponent(state.region)}&p=${pts}&c=${c}&b=${b}&l=${l}`;
+    if (state.preset) q += `&pr=${state.preset}`;
+    return location.origin + location.pathname + q;
+  }
+
+  function toast(msg) {
+    const t = $("#toast");
+    t.textContent = msg; t.classList.add("show");
+    clearTimeout(toast.timer);
+    toast.timer = setTimeout(() => t.classList.remove("show"), 2500);
+  }
+
+  async function shareRoute() {
+    const url = shareUrl();
+    const r = route.res;
+    const text = `Parcours VTT : ${fmtKm(r.dist)}, ${Math.round(r.up)} m de montée`;
+    if (navigator.share && matchMedia("(pointer: coarse)").matches) {
+      try { await navigator.share({ title: "VTT Chemins", text, url }); return; }
+      catch (e) { if (e.name === "AbortError") return; }
+    }
+    try { await navigator.clipboard.writeText(url); toast("Lien du parcours copié"); }
+    catch { window.prompt("Copie ce lien :", url); }
+  }
+
   function setRouteMode(on) {
     route.active = on;
     $("#toggle-route").classList.toggle("on", on);
@@ -549,6 +604,7 @@
   $("#route-reverse").addEventListener("click", () => { route.pts.reverse(); changed(); });
   $("#route-clear").addEventListener("click", () => { route.pts = []; changed(); });
   $("#route-gpx").addEventListener("click", exportGpx);
+  $("#route-share").addEventListener("click", shareRoute);
   $("#route-close").addEventListener("click", () => setRouteMode(false));
 
   // --- popup ----------------------------------------------------------------
@@ -598,7 +654,7 @@
   let fromHash = location.hash.length > 1;
   const mapReady = new Promise((res) => map.on("load", res));
 
-  async function loadRegion(id) {
+  async function loadRegion(id, sharedPts = null) {
     const r = regions.find((x) => x.id === id) || regions[0];
     state.region = r.id; save();
     $("#region").value = r.id;
@@ -606,6 +662,7 @@
     const [data] = await Promise.all([fetch(r.fichier).then((res) => res.json()), mapReady]);
     regionData = data;
     route.graph = null; route.graphLoose = null;
+    if (sharedPts) { state.routes[r.id] = sharedPts; save(); }
     route.pts = state.routes[r.id] ? [...state.routes[r.id]] : [];
     if (map.getSource("chemins")) map.getSource("chemins").setData(data);
     else { map.addSource("chemins", { type: "geojson", data, tolerance: 0.2 }); addPathLayers(); addRouteLayers(); }
@@ -613,7 +670,15 @@
     applyBase();
     applyStyle();
     const inside = (c) => c.lng > r.bbox[0] && c.lng < r.bbox[2] && c.lat > r.bbox[1] && c.lat < r.bbox[3];
-    if (!fromHash || !inside(map.getCenter())) {
+    if (sharedPts) {
+      const lons = sharedPts.map((p) => p[0]), lats = sharedPts.map((p) => p[1]);
+      const line = route.res && route.res.line.length ? route.res.line : sharedPts;
+      lons.push(...line.map((p) => p[0])); lats.push(...line.map((p) => p[1]));
+      map.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]],
+        { padding: { top: 40, left: 40, right: 40, bottom: 260 }, duration: 0, maxZoom: 16 });
+      setRouteMode(true);
+      toast("Parcours partagé chargé");
+    } else if (!fromHash || !inside(map.getCenter())) {
       map.fitBounds([[r.bbox[0], r.bbox[1]], [r.bbox[2], r.bbox[3]]], { padding: 20, duration: 0 });
     }
     fromHash = false;
@@ -631,6 +696,7 @@
     const h = location.hash.slice(1).split("/").map(Number);
     const hit = h.length >= 3 && regions.find((r) =>
       h[2] > r.bbox[0] && h[2] < r.bbox[2] && h[1] > r.bbox[1] && h[1] < r.bbox[3]);
-    await loadRegion(hit ? hit.id : state.region);
+    if (shared) await loadRegion(shared.region, shared.pts);
+    else await loadRegion(hit ? hit.id : state.region);
   })();
 })();

@@ -98,7 +98,7 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: v
 /* --- parcours --- */
 body.routing #map canvas { cursor: crosshair; }
 .route-card {
-  position: fixed; z-index: 2; left: 56px; bottom: 28px; width: min(460px, calc(100vw - 420px));
+  position: fixed; z-index: 2; left: 56px; bottom: 28px; width: min(500px, calc(100vw - 420px));
   background: var(--panel); border-radius: 12px; box-shadow: 0 6px 24px rgba(0,0,0,.2);
   padding: 10px 12px; font-size: 14px;
 }
@@ -126,3 +126,12 @@ body.routing #map canvas { cursor: crosshair; }
 }
 .wp-start { background: #1f9d55; }
 .wp-end { background: #d62828; }
+.chip-gpx { margin-left: 0; }
+.toast {
+  position: fixed; left: 50%; top: calc(var(--bar-h) + 12px); transform: translate(-50%, -8px); z-index: 5;
+  background: #1f2a24; color: #fff; padding: 8px 14px; border-radius: 99px; font-size: 14px;
+  opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s;
+}
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+.route-actions { gap: 5px; }
+.route-actions .chip { padding: 5px 9px; font-size: 12.5px; }
