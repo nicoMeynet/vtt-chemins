@@ -18,9 +18,12 @@ Carte web qui colore tous les chemins praticables à VTT autour d'une localité 
   | Chemin 1 m | chemin de 1 m (et fragments) | traitillé large |
   | Trace | trace balisée | pointillé |
 
-- Option **« Masquer les impasses »** : retire les bouts de chemin sans issue (culs-de-sac, accès à une maison ou à un alpage),
-  en tenant compte des types de chemin acceptés. Les boucles sont gardées ; un chemin coupé au bord de la région n'est pas
-  considéré comme une impasse. L'itinéraire n'utilise alors plus ces bouts de chemin.
+- Deux options pour alléger la carte (l'itinéraire n'utilise plus ce qui est masqué) :
+  - **Masquer les culs-de-sac** : les bouts de chemin qui ne mènent nulle part (accès à une maison, à un alpage, fin de
+    piste), calculés sur tout le réseau, quel que soit le type coché. Les boucles sont gardées.
+  - **Masquer les chemins isolés** : les morceaux qui ne rejoignent plus le réseau principal avec les types cochés
+    (par exemple des chemins de 1 m quand les chemins de 2 m sont décochés).
+  - Dans les deux cas, un chemin coupé au bord de la région n'est pas masqué, car il continue au-delà.
 - Couleurs : 🟢 praticable dans les deux sens · 🟠 seulement en descente (une flèche › indique le sens) · 🔴 trop raide.
 - Mode « Pente » : dégradé de 0 à 55 %.
 - Filtres par revêtement (dur / naturel), chemins barrés, interdictions de circulation, et couche des itinéraires VTT officiels SuisseMobile.

@@ -205,5 +205,46 @@
     return out;
   }
 
-  window.VTTRoute = { buildGraph, nearest, astar, summarize, haversine, deadEnds };
+  /**
+   * Chemins isolés : morceaux de réseau qui ne se raccordent pas au réseau principal
+   * (la plus grande composante connexe). Un morceau qui touche le bord de la région
+   * est gardé, car il continue peut-être au-delà.
+   * @returns Uint8Array, 1 = segment isolé
+   */
+  function isolated(features, visible, isOpen) {
+    const ids = new Map();
+    const parent = [];
+    const find = (x) => { while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; };
+    const node = (c) => {
+      const k = key(c);
+      let i = ids.get(k);
+      if (i === undefined) { i = parent.length; ids.set(k, i); parent.push(i); }
+      return i;
+    };
+    const seg = new Int32Array(features.length).fill(-1);
+    const openNodes = [];
+    features.forEach((f, fi) => {
+      if (!visible(f.properties)) return;
+      const g = f.geometry.coordinates;
+      const a = node(g[0]), b = node(g[g.length - 1]);
+      parent[find(a)] = find(b);
+      seg[fi] = a;
+      if (isOpen(g[0])) openNodes.push(a);
+      if (isOpen(g[g.length - 1])) openNodes.push(b);
+    });
+    const size = new Map();
+    features.forEach((f, fi) => {
+      if (seg[fi] < 0) return;
+      const r = find(seg[fi]);
+      size.set(r, (size.get(r) || 0) + f.properties.l);
+    });
+    let main = -1, best = -1;
+    size.forEach((v, r) => { if (v > best) { best = v; main = r; } });
+    const keep = new Set([main, ...openNodes.map(find)]);
+    const out = new Uint8Array(features.length);
+    features.forEach((f, fi) => { if (seg[fi] >= 0 && !keep.has(find(seg[fi]))) out[fi] = 1; });
+    return out;
+  }
+
+  window.VTTRoute = { buildGraph, nearest, astar, summarize, haversine, deadEnds, isolated };
 })();
