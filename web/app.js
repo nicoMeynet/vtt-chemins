@@ -1120,6 +1120,7 @@
   // Localités du gazetteer swisstopo : « Ort Bex (VD) - Bex » est centré sur le village,
   // contrairement à la commune (gg25) centrée sur tout son territoire.
   function placeLabel(label) {
+    label = label.replace(/\s+/g, " ").replace(/ <\/b>/, "</b>"); // certains noms contiennent un retour à la ligne
     const name = (label.match(/<b>(.*?)<\/b>/) || [, ""])[1];
     const rest = label.replace(/<i>[^<]*<\/i>\s*/g, "").replace(/<b>.*?<\/b>/, "").replace(/<[^>]+>/g, "").trim();
     const m = rest.match(/^\(([A-Z]{2})\)\s*-\s*(.*)$/);
@@ -1131,8 +1132,11 @@
       encodeURIComponent(text);
     const res = await fetch(url).then((r) => r.json()).catch(() => ({ results: [] }));
     const rank = (r) => (r.attrs.objectclass === "TLM_SIEDLUNGSNAME" ? 0 : /AREAL/.test(r.attrs.objectclass) ? 2 : 1);
+    // « Martigny » doit donner la ville avant Martigny-Croix : à rang égal, le nom exact d'abord
+    const plain = (t) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+    const other = (r) => (plain((r.attrs.label.match(/<b>([^<]*)<\/b>/) || [, ""])[1]) === plain(text) ? 0 : 1);
     const seen = new Set();
-    return res.results.sort((a, b) => rank(a) - rank(b))
+    return res.results.sort((a, b) => rank(a) - rank(b) || other(a) - other(b))
       .map((r) => ({ nom: placeLabel(r.attrs.label), centre: [r.attrs.lon, r.attrs.lat] }))
       .filter((x) => x.nom && !seen.has(x.nom) && seen.add(x.nom)).slice(0, 8);
   }

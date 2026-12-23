@@ -85,7 +85,10 @@ def geocode(place: str) -> tuple[float, float, str]:
     if not r:
         raise SystemExit(f"Lieu introuvable : {place}")
     # on préfère un nom de localité (gazetteer) à la commune entière
-    best = next((x for x in r if x["attrs"].get("objectclass") == "TLM_SIEDLUNGSNAME"), r[0])
+    towns = [x for x in r if x["attrs"].get("objectclass") == "TLM_SIEDLUNGSNAME"]
+    # à choix, le nom exact d'abord : « Martigny » et non Martigny-Croix
+    exact = [x for x in towns if re.search(rf"<b>\s*{re.escape(place.strip())}\s*</b>", x["attrs"]["label"], re.I)]
+    best = (exact or towns or r)[0]
     a = best["attrs"]
     label = re.sub(r"<[^>]+>", "", a["label"])
     return a["y"], a["x"], label  # l'API inverse x/y en LV95
