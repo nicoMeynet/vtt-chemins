@@ -72,13 +72,14 @@ def slug(s: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-")
 
 
-def geocode(place: str) -> tuple[float, float, str]:
+def geocode(place: str) -> tuple[float, float, str, str]:
+    """E, N (LV95), libellé complet et nom court (vide pour des coordonnées)."""
     # « lon,lat » en WGS84 (c'est ce que propose l'app pour une zone manquante)
     m = re.fullmatch(r"\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*", place)
     if m:
         lon, lat = float(m[1]), float(m[2])
         E, N = Transformer.from_crs(4326, 2056, always_xy=True).transform(lon, lat)
-        return E, N, f"{lat:.5f}, {lon:.5f}"
+        return E, N, f"{lat:.5f}, {lon:.5f}", ""
     r = requests.get("https://api3.geo.admin.ch/rest/services/api/SearchServer",
                      params={"searchText": place, "type": "locations", "sr": 2056, "limit": 10},
                      timeout=30).json()["results"]
@@ -91,7 +92,19 @@ def geocode(place: str) -> tuple[float, float, str]:
     best = (exact or towns or r)[0]
     a = best["attrs"]
     label = re.sub(r"<[^>]+>", "", a["label"])
-    return a["y"], a["x"], label  # l'API inverse x/y en LV95
+    bold = re.search(r"<b>(.*?)</b>", a["label"], re.S)
+    name = " ".join(bold[1].split()) if bold else place.strip()
+    return a["y"], a["x"], label, name  # l'API inverse x/y en LV95
+
+
+def register_region(path: Path, name: str, E: float, N: float, radius: float):
+    """Ajoute la région à la liste proposée dans l'app (triée par nom)."""
+    regions = json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
+    lon, lat = TO_WGS84.transform(E, N)
+    regions = [r for r in regions if r["nom"] != name]
+    regions.append({"nom": name, "centre": [round(lon, 5), round(lat, 5)], "rayon": radius})
+    regions.sort(key=lambda r: unicodedata.normalize("NFD", r["nom"]).lower())
+    path.write_text("[\n " + ",\n ".join(json.dumps(r, ensure_ascii=False) for r in regions) + "\n]\n", encoding="utf-8")
 
 
 def moving_average(z: np.ndarray, n: int) -> np.ndarray:
@@ -171,10 +184,12 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("lieu")
     ap.add_argument("--rayon", type=float, default=10, help="demi-côté du carré en km")
+    ap.add_argument("--nom", default="", help="nom affiché dans la liste des régions (utile avec des coordonnées)")
     ap.add_argument("--force", action="store_true", help="recalculer les dalles existantes")
     args = ap.parse_args()
 
-    E, N, label = geocode(args.lieu)
+    E, N, label, name = geocode(args.lieu)
+    name = args.nom.strip() or name
     r = args.rayon * 1000
     print(f"{label} ({E:.0f}, {N:.0f}) – carré de {2 * args.rayon:g} km")
 
@@ -192,6 +207,8 @@ def main():
     todo = [c for c in cells if args.force or key(c) not in existing]
     print(f"  {len(cells)} dalles dans la zone, {len(todo)} à calculer")
     if not todo:
+        if name:
+            register_region(data_dir / "regions.json", name, E, N, args.rayon)
         return
 
     bx0 = min(c[0] for c in todo) * 1000; by0 = min(c[1] for c in todo) * 1000
@@ -229,6 +246,8 @@ def main():
         existing.add(key(c))
     index["dalles"] = sorted(existing)
     idx_path.write_text(json.dumps(index, indent=1))
+    if name:
+        register_region(data_dir / "regions.json", name, E, N, args.rayon)
     print(f"OK : {len(todo)} dalles, {total} segments -> web/data/dalles/")
 
 

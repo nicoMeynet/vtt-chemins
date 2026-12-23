@@ -1169,8 +1169,23 @@
     state.zone = { ...state.zone, largeur: Number(e.target.value) };
     loadZone();
   });
+  // --- liste des régions déjà calculées (tenue à jour par le pipeline) ---
+  let regions = [];
+  fetch("data/regions.json").then((r) => (r.ok ? r.json() : [])).catch(() => []).then((list) => {
+    regions = list;
+    $("#zone-region").innerHTML = `<option value="" disabled>Régions disponibles</option>` +
+      regions.map((r, i) => `<option value="${i}">${escapeHtml(r.nom)}</option>`).join("");
+    renderZoneControls();
+  });
+  $("#zone-region").addEventListener("change", (e) => {
+    const r = regions[Number(e.target.value)];
+    if (r) choosePlace(r);
+  });
   function renderZoneControls() {
     $("#zone-ville").value = state.zone.nom;
+    // coche la région affichée (à ~100 m près), sinon aucune
+    const here = regions.findIndex((r) => r.centre.every((c, i) => Math.abs(c - state.zone.centre[i]) < 0.001));
+    $("#zone-region").value = here < 0 ? "" : String(here);
     const sel = $("#zone-largeur");
     if (!sel.options.length) sel.innerHTML = WIDTHS.map((w) => `<option value="${w}">${w} km</option>`).join("");
     if (!WIDTHS.includes(state.zone.largeur)) sel.insertAdjacentHTML("beforeend", `<option value="${state.zone.largeur}">${state.zone.largeur} km</option>`);

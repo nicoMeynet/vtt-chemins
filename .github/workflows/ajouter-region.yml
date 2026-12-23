@@ -10,6 +10,10 @@ on:
         description: "Demi-côté du carré, en km"
         required: true
         default: "10"
+      nom:
+        description: "Nom dans la liste des régions (à remplir si le lieu est donné en coordonnées)"
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -34,7 +38,8 @@ jobs:
         env:
           LIEU: ${{ inputs.lieu }}
           RAYON: ${{ inputs.rayon }}
-        run: python pipeline/build_region.py "$LIEU" --rayon "$RAYON"
+          NOM: ${{ inputs.nom }}
+        run: python pipeline/build_region.py "$LIEU" --rayon "$RAYON" --nom "$NOM"
       - name: Enregistrer les données
         env:
           LIEU: ${{ inputs.lieu }}

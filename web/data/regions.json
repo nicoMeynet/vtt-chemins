@@ -1,0 +1,15 @@
+[
+ {"nom": "Aigle", "centre": [6.959, 46.3145], "rayon": 10},
+ {"nom": "Bex", "centre": [7.01024, 46.2505], "rayon": 10},
+ {"nom": "Champéry", "centre": [6.86969, 46.17677], "rayon": 10},
+ {"nom": "Leysin", "centre": [7.01255, 46.34401], "rayon": 10},
+ {"nom": "Martigny", "centre": [7.07809, 46.10339], "rayon": 10},
+ {"nom": "Monthey", "centre": [6.9552, 46.25446], "rayon": 10},
+ {"nom": "Morgins", "centre": [6.86498, 46.23846], "rayon": 10},
+ {"nom": "Ollon", "centre": [6.9923, 46.29369], "rayon": 10},
+ {"nom": "Sion", "centre": [7.35385, 46.22659], "rayon": 10},
+ {"nom": "Verbier", "centre": [7.2263, 46.09987], "rayon": 10},
+ {"nom": "Villeneuve", "centre": [6.93001, 46.39435], "rayon": 10},
+ {"nom": "Vionnaz", "centre": [6.90236, 46.31094], "rayon": 10},
+ {"nom": "Vouvry", "centre": [6.88959, 46.33704], "rayon": 10}
+]

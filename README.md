@@ -57,7 +57,7 @@ L'app charge seulement les dalles qui couvrent la zone choisie. Si une partie de
 un bandeau l'indique, avec le lieu et le rayon à donner au workflow :
 
 Sur GitHub : **Actions → « Ajouter une région » → Run workflow**, avec un lieu (`Champéry`) ou des coordonnées
-`lon,lat` (`7.01020,46.25050`) et un rayon en km. Seules les dalles manquantes sont calculées (10 à 20 minutes),
+`lon,lat` (`7.01020,46.25050`) et un rayon en km (avec des coordonnées, remplir aussi le **nom**, pour que la région apparaisse dans la liste). Seules les dalles manquantes sont calculées (10 à 20 minutes),
 puis le site se met à jour tout seul.
 
 En local :
@@ -67,6 +67,8 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/python pipeline/build_region.py "Vionnaz" --rayon 10
 python3 -m http.server -d web 8000   # puis http://localhost:8000
 ```
+
+La liste **Régions** de l'app vient de `web/data/regions.json`, complétée automatiquement par le pipeline.
 
 Couverture actuelle (±10 km) : Vionnaz, Vouvry, Villeneuve, Aigle, Leysin, Ollon VD, Bex, Monthey, Morgins, Champéry, Martigny, Verbier et Sion.
 
