@@ -26,6 +26,9 @@ Carte web qui colore tous les chemins praticables à VTT autour d'une localité 
   - **Masquer les chemins isolés** : les morceaux qui ne rejoignent plus le réseau principal avec les types cochés
     (par exemple des chemins de 1 m quand les chemins de 2 m sont décochés).
   - Dans les deux cas, un chemin coupé au bord de la région n'est pas masqué, car il continue au-delà.
+- **Masquer les chemins trop raides** : retire les tronçons rouges (pente au-dessus de la limite en descente du type).
+  Avec « chemins isolés », les morceaux coupés du réseau par un tronçon trop raide sont masqués aussi. Si un parcours n'a
+  aucun passage dans les limites, le tracé de secours peut encore emprunter ces tronçons, signalés en rouge.
 - Couleurs : 🟢 praticable dans les deux sens · 🟠 seulement en descente (une flèche › indique le sens) · 🔴 trop raide.
 - Mode « Pente » : dégradé de 0 à 55 %.
 - Filtres par revêtement (dur / naturel), chemins barrés, interdictions de circulation, et couche des itinéraires VTT officiels SuisseMobile.

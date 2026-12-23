@@ -27,6 +27,7 @@
     hideRestricted: false,
     hideDeadEnds: false,
     hideIsolated: false,
+    hideSteep: false,
     mtbRoutes: false,
     mode: "ok",
     fond: "gris",
@@ -82,9 +83,10 @@
     const b = q.get("b") || "";
     if (/^[01]{3}$/.test(b)) [0, 1, 2].forEach((i) => { state.belag[i] = b[i] === "1"; });
     const l = q.get("l") || "";
-    if (/^[01]{2,4}$/.test(l)) {
+    if (/^[01]{2,5}$/.test(l)) {
       state.hideClosed = l[0] === "1"; state.hideRestricted = l[1] === "1";
       state.hideDeadEnds = l[2] === "1"; state.hideIsolated = l[3] === "1";
+      state.hideSteep = l[4] === "1";
     }
     const z = (q.get("z") || "").split(",").map(Number);
     if (z.length === 3 && z.every(Number.isFinite)) {
@@ -162,6 +164,7 @@
     if (state.hideRestricted) f.push(["!=", ["get", "r"], 1900]);
     if (state.hideDeadEnds) f.push(["!=", ["get", "de"], 1]);
     if (state.hideIsolated) f.push(["!=", ["get", "iso"], 1]);
+    if (state.hideSteep) f.push(["any", ["!", ["has", "s"]], ["<=", ["get", "s"], byType(2)]]);
     return f;
   }
 
@@ -245,11 +248,16 @@
     data.features.forEach((f, i) => { if (dead[i]) f.properties.de = 1; else delete f.properties.de; });
   }
 
+  // « trop raide » = tronçon rouge : au-dessus de la pente max en descente de son type
+  const tooSteep = (p) => p.s !== undefined && p.s > state.types[p.t][2];
+  const shown = (p) => visibleByType(p) && !(state.hideSteep && tooSteep(p));
+
   let isoKey = null;
   function markIsolated() {
     if (!regionData) return;
     const key = state.hideIsolated
-      ? JSON.stringify([zoneId, TYPES.map((t) => state.types[t.id][0]), state.belag, state.hideClosed, state.hideRestricted])
+      ? JSON.stringify([zoneId, TYPES.map((t) => state.types[t.id][0]), state.belag, state.hideClosed, state.hideRestricted,
+        state.hideSteep && TYPES.map((t) => state.types[t.id][2])])
       : "off";
     if (key === isoKey) return;
     const fresh = isoKey === null; // données juste chargées : aucune marque à effacer
@@ -259,7 +267,7 @@
     if (!state.hideIsolated) {
       feats.forEach((f) => { delete f.properties.iso; });
     } else {
-      const iso = R.isolated(feats, visibleByType, openTest(zone));
+      const iso = R.isolated(feats, shown, openTest(zone));
       feats.forEach((f, i) => { if (iso[i]) f.properties.iso = 1; else delete f.properties.iso; });
     }
     map.getSource("chemins").setData(regionData);
@@ -268,15 +276,19 @@
 
   function renderNetworkInfo() {
     if (!regionData) return;
-    let vis = 0, de = 0, iso = 0;
+    let vis = 0, de = 0, iso = 0, steep = 0;
     for (const f of regionData.features) {
       const p = f.properties;
       if (!visibleByType(p)) continue;
+      if (tooSteep(p)) steep += p.l;
+      if (!shown(p)) continue;
       vis += p.l;
       if (p.de) de += p.l;
       if (p.iso && !(state.hideDeadEnds && p.de)) iso += p.l;
     }
     const km = (m) => `${Math.round(m / 1000)} km`;
+    $("#steep-info").textContent = `${state.hideSteep ? "Masqués" : "À masquer"} : ${km(steep)}. ` +
+      "Tronçons en rouge, au-dessus de ta pente max en descente.";
     $("#dead-info").textContent = `${state.hideDeadEnds ? "Masqués" : "À masquer"} : ${km(de)} sur ${km(vis)} affichés. ` +
       "Un chemin qui ne mène nulle part, quel que soit son type.";
     $("#iso-info").textContent = state.hideIsolated
@@ -384,6 +396,7 @@
   bindCheck("#hide-restricted", "hideRestricted", applyStyle);
   bindCheck("#hide-dead-ends", "hideDeadEnds", applyStyle);
   bindCheck("#hide-isolated", "hideIsolated", applyStyle);
+  bindCheck("#hide-steep", "hideSteep", applyStyle);
   bindCheck("#mtb-routes", "mtbRoutes", applyBase);
 
   document.querySelectorAll('input[name="mode"]').forEach((r) => {
@@ -657,7 +670,7 @@
     const pts = route.pts.map((p) => `${p[0].toFixed(5)},${p[1].toFixed(5)}`).join(";");
     const c = TYPES.map((t) => { const [on, u, d] = state.types[t.id]; return `${on ? 1 : 0}.${u}.${d}`; }).join("_");
     const b = [0, 1, 2].map((i) => (state.belag[i] ? 1 : 0)).join("");
-    const l = [state.hideClosed, state.hideRestricted, state.hideDeadEnds, state.hideIsolated].map((x) => (x ? 1 : 0)).join("");
+    const l = [state.hideClosed, state.hideRestricted, state.hideDeadEnds, state.hideIsolated, state.hideSteep].map((x) => (x ? 1 : 0)).join("");
     const z = state.zone;
     let q = `?z=${z.centre[0].toFixed(5)},${z.centre[1].toFixed(5)},${z.largeur}` +
       `&n=${encodeURIComponent(z.nom)}&p=${pts}&c=${c}&b=${b}&l=${l}`;
@@ -709,6 +722,7 @@
       changed();
       return;
     }
+    if (!map.getLayer(LINE_LAYERS[0])) return; // chemins pas encore chargés
     const feats = map.queryRenderedFeatures(
       [[e.point.x - 8, e.point.y - 8], [e.point.x + 8, e.point.y + 8]], { layers: LINE_LAYERS });
     if (!feats.length) return;
@@ -739,6 +753,7 @@
       .addTo(map);
   });
   map.on("mousemove", (e) => {
+    if (!map.getLayer(LINE_LAYERS[0])) return; // chemins pas encore chargés
     const f = map.queryRenderedFeatures(
       [[e.point.x - 6, e.point.y - 6], [e.point.x + 6, e.point.y + 6]], { layers: LINE_LAYERS });
     map.getCanvas().style.cursor = f.length ? "pointer" : "";

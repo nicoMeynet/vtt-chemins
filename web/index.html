@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#1f2a24">
   <title>VTT Chemins – où passer en VTT</title>
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
-  <link rel="stylesheet" href="style.css?v=6">
+  <link rel="stylesheet" href="style.css?v=7">
 </head>
 <body>
   <header class="bar">
@@ -38,6 +38,8 @@
       <h2>Chemins acceptés <span class="hint">pente max en %</span></h2>
       <div class="types-head"><span></span><span>Montée</span><span>Descente</span></div>
       <div id="types"></div>
+      <label class="check"><input type="checkbox" id="hide-steep"> Masquer les chemins trop raides</label>
+      <p id="steep-info" class="note"></p>
       <label class="check"><input type="checkbox" id="hide-dead-ends"> Masquer les culs-de-sac</label>
       <p id="dead-info" class="note"></p>
       <label class="check"><input type="checkbox" id="hide-isolated"> Masquer les chemins isolés (reliés à rien)</label>
@@ -100,7 +102,7 @@
   <div id="loading" class="loading">Chargement des chemins…</div>
 
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-  <script src="route.js?v=6"></script>
-  <script src="app.js?v=6"></script>
+  <script src="route.js?v=7"></script>
+  <script src="app.js?v=7"></script>
 </body>
 </html>
