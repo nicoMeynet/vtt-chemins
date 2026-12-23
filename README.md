@@ -68,7 +68,7 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 python3 -m http.server -d web 8000   # puis http://localhost:8000
 ```
 
-Couverture actuelle : Vionnaz ±10 km et Bex ±8 km.
+Couverture actuelle (±10 km) : Vionnaz, Vouvry, Villeneuve, Aigle, Leysin, Ollon VD, Bex, Monthey, Morgins et Champéry.
 
 ## Données
 
