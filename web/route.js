@@ -81,7 +81,7 @@
       if (ok.up) adj[bottom].push({ from: bottom, to: top, cost: (p.l + CLIMB_WEIGHT * dz) * pen(ok.upBad), f, rev: true,
                                     up: dz, down: 0, bad: !!ok.upBad });
     }
-    return { coords, z, adj };
+    return { coords, z, adj, ids };
   }
 
   /** Nœud le plus proche ayant au moins une arête praticable. */
@@ -129,6 +129,32 @@
       const e = prev.get(v); path.push(e); v = e.from;
     }
     return path.reverse();
+  }
+
+  /**
+   * Points de passage minimaux pour que le tracé (A* entre points successifs) redonne exactement
+   * ce chemin. `path` = [[feature, sens inverse], …]. Un morceau de plus court chemin étant
+   * lui-même un plus court chemin, on avance par recherche dichotomique.
+   */
+  function waypoints(graph, path) {
+    const end = (x, last) => { const c = x[0].geometry.coordinates; return c[(x[1] ? !last : last) ? c.length - 1 : 0]; };
+    const nodes = [end(path[0], false), ...path.map((x) => end(x, true))].map((c) => graph.ids.get(key(c)));
+    const same = (i, j) => {
+      const r = astar(graph, nodes[i], nodes[j]);
+      return !!r && r.length === j - i && r.every((e, k) => e.f === path[i + k][0]);
+    };
+    const out = [0];
+    for (let i = 0; i < path.length;) {
+      let lo = i + 1, step = 8, hi = null;
+      while (hi === null) {
+        const j = Math.min(path.length, lo + step);
+        if (j === lo) break;
+        if (same(i, j)) { lo = j; step *= 2; } else hi = j;
+      }
+      while (hi !== null && hi - lo > 1) { const m = (lo + hi) >> 1; if (same(i, m)) lo = m; else hi = m; }
+      out.push(lo); i = lo;
+    }
+    return out.map((i) => graph.coords[nodes[i]]);
   }
 
   /** Assemble la géométrie, le profil et les statistiques d'une liste d'arêtes. */
@@ -208,10 +234,10 @@
   /**
    * Chemins isolés : morceaux de réseau qui ne se raccordent pas au réseau principal
    * (la plus grande composante connexe). Un morceau qui touche le bord de la région
-   * est gardé, car il continue peut-être au-delà.
+   * continue peut-être au-delà : il est gardé s'il fait au moins `minOpen` mètres.
    * @returns Uint8Array, 1 = segment isolé
    */
-  function isolated(features, visible, isOpen) {
+  function isolated(features, visible, isOpen, minOpen = 3000) {
     const ids = new Map();
     const parent = [];
     const find = (x) => { while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; };
@@ -240,11 +266,11 @@
     });
     let main = -1, best = -1;
     size.forEach((v, r) => { if (v > best) { best = v; main = r; } });
-    const keep = new Set([main, ...openNodes.map(find)]);
+    const keep = new Set([main, ...openNodes.map(find).filter((r) => size.get(r) >= minOpen)]);
     const out = new Uint8Array(features.length);
     features.forEach((f, fi) => { if (seg[fi] >= 0 && !keep.has(find(seg[fi]))) out[fi] = 1; });
     return out;
   }
 
-  window.VTTRoute = { buildGraph, nearest, astar, summarize, haversine, deadEnds, isolated };
+  window.VTTRoute = { Heap, buildGraph, nearest, astar, waypoints, summarize, haversine, deadEnds, isolated };
 })();

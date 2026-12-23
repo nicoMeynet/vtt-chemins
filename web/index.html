@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#1f2a24">
   <title>VTT Chemins – où passer en VTT</title>
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
-  <link rel="stylesheet" href="style.css?v=7">
+  <link rel="stylesheet" href="style.css?v=10">
 </head>
 <body>
   <header class="bar">
@@ -81,20 +81,56 @@
 
   <div id="route-card" class="route-card" hidden>
     <div class="route-head">
-      <strong>Parcours</strong>
-      <span id="profile-info" class="profile-info"></span>
-      <button id="route-close" class="icon-btn" aria-label="Terminer le tracé">✕</button>
+      <div class="tabs" role="tablist">
+        <button data-tab="trace" role="tab">Tracé</button>
+        <button data-tab="descentes" role="tab">Descentes sympas</button>
+        <button data-tab="dessin" role="tab">Dessin</button>
+      </div>
+      <button id="route-close" class="icon-btn" aria-label="Fermer">✕</button>
     </div>
-    <div id="route-stats"></div>
-    <div id="route-problems"></div>
-    <svg id="profile" aria-label="Profil altimétrique"></svg>
-    <div class="route-actions">
-      <button id="route-undo" class="chip">↶ Annuler</button>
-      <button id="route-reverse" class="chip">⇄ Inverser</button>
-      <button id="route-loop" class="chip">⟲ Boucler</button>
-      <button id="route-clear" class="chip">Effacer</button>
-      <button id="route-share" class="chip chip-main">Partager</button>
-      <button id="route-gpx" class="chip chip-main chip-gpx">GPX ↓</button>
+
+    <div id="tab-trace">
+      <div id="profile-info" class="profile-info"></div>
+      <div id="route-stats"></div>
+      <div id="route-problems"></div>
+      <svg id="profile" aria-label="Profil altimétrique"></svg>
+      <div class="route-actions">
+        <button id="route-undo" class="chip">↶ Annuler</button>
+        <button id="route-reverse" class="chip">⇄ Inverser</button>
+        <button id="route-loop" class="chip">⟲ Boucler</button>
+        <button id="route-clear" class="chip">Effacer</button>
+        <button id="route-share" class="chip chip-main">Partager</button>
+        <button id="route-gpx" class="chip chip-main chip-gpx">GPX ↓</button>
+      </div>
+    </div>
+
+    <div id="tab-descentes" hidden>
+      <div class="idea-form">
+        <label>Niveau <select id="descentes-niveau">
+          <option value="cool">Cool (3–15 %)</option><option value="moyen">Moyen (5–22 %)</option><option value="sportif">Sportif (8–32 %)</option>
+        </select></label>
+        <label>Goudron max <select id="descentes-goudron">
+          <option value="5">5 %</option><option value="10">10 %</option><option value="25">25 %</option><option value="50">50 %</option>
+        </select></label>
+      </div>
+      <p id="descentes-info" class="note" aria-live="polite"></p>
+      <div id="descentes-liste" class="ideas-list"></div>
+      <div class="route-actions"><button id="descentes-utiliser" class="chip chip-main" disabled>Utiliser ce parcours</button></div>
+      <p class="note">Basé sur la pente et le revêtement : la carte ne connaît ni les racines, ni les pierres, ni les marches.</p>
+    </div>
+
+    <div id="tab-dessin" hidden>
+      <form id="dessin-form" class="idea-form">
+        <input id="dessin-texte" type="text" maxlength="24" autocomplete="off" placeholder="2027, Nicolas, VTT ♥" aria-label="Texte à dessiner">
+        <label>max <select id="dessin-max">
+          <option value="30">30 km</option><option value="60">60 km</option><option value="100">100 km</option><option value="200">200 km</option>
+        </select></label>
+        <button class="chip chip-main">Dessiner</button>
+      </form>
+      <p id="dessin-info" class="note" aria-live="polite"></p>
+      <div id="dessin-liste" class="ideas-list"></div>
+      <div class="route-actions"><button id="dessin-utiliser" class="chip chip-main" disabled>Utiliser ce parcours</button></div>
+      <p class="note">En pointillé : les liaisons entre les lettres. Plus le texte est court, plus il est lisible.</p>
     </div>
   </div>
 
@@ -102,7 +138,7 @@
   <div id="loading" class="loading">Chargement des chemins…</div>
 
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-  <script src="route.js?v=7"></script>
-  <script src="app.js?v=7"></script>
+  <script src="route.js?v=10"></script>
+  <script src="app.js?v=10"></script>
 </body>
 </html>

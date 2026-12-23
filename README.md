@@ -25,10 +25,16 @@ Carte web qui colore tous les chemins praticables à VTT autour d'une localité 
     piste), calculés sur tout le réseau, quel que soit le type coché. Les boucles sont gardées.
   - **Masquer les chemins isolés** : les morceaux qui ne rejoignent plus le réseau principal avec les types cochés
     (par exemple des chemins de 1 m quand les chemins de 2 m sont décochés).
-  - Dans les deux cas, un chemin coupé au bord de la région n'est pas masqué, car il continue au-delà.
+  - Un cul-de-sac coupé au bord de la zone n'est pas masqué, car il continue au-delà. Un chemin isolé qui touche le bord
+    est gardé seulement si son réseau fait au moins 3 km.
 - **Masquer les chemins trop raides** : retire les tronçons rouges (pente au-dessus de la limite en descente du type).
   Avec « chemins isolés », les morceaux coupés du réseau par un tronçon trop raide sont masqués aussi. Si un parcours n'a
   aucun passage dans les limites, le tracé de secours peut encore emprunter ces tronçons, signalés en rouge.
+- **Descentes sympas** (onglet du tracé) : cherche dans toute la zone les descentes agréables, avec peu de goudron et une
+  pente adaptée au niveau (cool, moyen, sportif). Au moins 1,5 km et 200 m de dénivelé, 60 % dans la plage de pente, presque
+  pas de remontée, et au moins la moitié du tracé différente des autres. La difficulté technique n'est pas dans les données.
+- **Dessin** (onglet du tracé) : écrit un texte (« 2027 », « Nicolas », ♥) avec un parcours sur les vrais chemins, avec une
+  longueur maximale. Les textes courts sont les plus lisibles ; les liaisons entre les lettres font partie du parcours.
 - Couleurs : 🟢 praticable dans les deux sens · 🟠 seulement en descente (une flèche › indique le sens) · 🔴 trop raide.
 - Mode « Pente » : dégradé de 0 à 55 %.
 - Filtres par revêtement (dur / naturel), chemins barrés, interdictions de circulation, et couche des itinéraires VTT officiels SuisseMobile.
@@ -82,6 +88,8 @@ Toutes ces données sont des géodonnées ouvertes de la Confédération (© swi
 
 - Estimation du temps et de la batterie pour le VTT électrique.
 - Tuiles vectorielles (PMTiles) pour charger plus vite les grandes régions sur mobile.
+
+Tests des calculs : `node --test tests/*.test.js`
 
 ---
 

@@ -33,6 +33,8 @@
     fond: "gris",
     zone: { nom: "Vionnaz", centre: [6.90236, 46.31094], largeur: 20 },
     route: null,
+    descentes: { niveau: "cool", goudron: 25 },
+    dessin: { texte: "2027", max: 60 },
   };
 
   const RESTRICTIONS = {
@@ -251,12 +253,13 @@
   // « trop raide » = tronçon rouge : au-dessus de la pente max en descente de son type
   const tooSteep = (p) => p.s !== undefined && p.s > state.types[p.t][2];
   const shown = (p) => visibleByType(p) && !(state.hideSteep && tooSteep(p));
+  const linked = (p) => shown(p) && !(state.hideDeadEnds && p.de); // ce qui reste vraiment à l'écran
 
   let isoKey = null;
   function markIsolated() {
     if (!regionData) return;
     const key = state.hideIsolated
-      ? JSON.stringify([zoneId, TYPES.map((t) => state.types[t.id][0]), state.belag, state.hideClosed, state.hideRestricted,
+      ? JSON.stringify([zoneId, TYPES.map((t) => state.types[t.id][0]), state.belag, state.hideClosed, state.hideRestricted, state.hideDeadEnds,
         state.hideSteep && TYPES.map((t) => state.types[t.id][2])])
       : "off";
     if (key === isoKey) return;
@@ -267,7 +270,7 @@
     if (!state.hideIsolated) {
       feats.forEach((f) => { delete f.properties.iso; });
     } else {
-      const iso = R.isolated(feats, shown, openTest(zone));
+      const iso = R.isolated(feats, linked, openTest(zone));
       feats.forEach((f, i) => { if (iso[i]) f.properties.iso = 1; else delete f.properties.iso; });
     }
     map.getSource("chemins").setData(regionData);
@@ -292,7 +295,7 @@
     $("#dead-info").textContent = `${state.hideDeadEnds ? "Masqués" : "À masquer"} : ${km(de)} sur ${km(vis)} affichés. ` +
       "Un chemin qui ne mène nulle part, quel que soit son type.";
     $("#iso-info").textContent = state.hideIsolated
-      ? `Masqués : ${km(iso)}. Selon les types cochés : sans les chemins de 2 m, beaucoup de chemins de 1 m ne rejoignent plus rien.`
+      ? `Masqués : ${km(iso)}. Tient compte des types cochés et de ce qui est déjà masqué (trop raide, culs-de-sac).`
       : "Chemins qui ne rejoignent plus le réseau principal avec les types cochés.";
   }
 
@@ -461,6 +464,7 @@
   function invalidateGraph() {
     route.graph = null; route.graphLoose = null;
     if (route.pts.length) recompute();
+    refreshIdeas();
   }
 
   function addRouteLayers() {
@@ -481,6 +485,7 @@
     map.addLayer({ id: "parcours-sens", type: "symbol", source: "parcours", filter: ["==", ["get", "k"], "ok"],
       layout: { "symbol-placement": "line", "symbol-spacing": 90, "icon-image": "fleche-route",
                 "icon-size": 0.8, "icon-rotation-alignment": "map", "icon-allow-overlap": true, "icon-ignore-placement": true } });
+    addIdeaLayers();
     map.addLayer({ id: "curseur", type: "circle", source: "curseur",
       paint: { "circle-radius": 7, "circle-color": "#5b3cc4", "circle-stroke-color": "#fff", "circle-stroke-width": 3 } });
   }
@@ -500,6 +505,7 @@
     const el = document.createElement("div");
     el.className = "wp" + (i === 0 ? " wp-start" : i === n - 1 && n > 1 ? " wp-end" : "");
     el.textContent = i === 0 ? "A" : i === n - 1 && n > 1 ? "B" : String(i);
+    if (n > 12 && i > 0 && i < n - 1) el.classList.add("wp-mini"); // beaucoup d'étapes : de simples points
     el.title = "Glisser pour déplacer · double-clic pour supprimer";
     return el;
   }
@@ -584,6 +590,7 @@
         </div>`;
     $("#route-problems").innerHTML = r && r.problems.length
       ? r.problems.map((p) => `<p class="warn">${p}</p>`).join("") : "";
+    renderTab();
     drawProfile();
     $("#route-undo").disabled = !n;
     $("#route-loop").disabled = n < 2;
@@ -704,7 +711,228 @@
     document.body.classList.toggle("routing", on);
     if (on && window.matchMedia("(max-width: 720px)").matches) togglePanel(false);
     renderRouteCard();
+    setTab(on ? ideas.tab : "trace", !on);
   }
+
+  // --- idées de parcours : descentes sympas et dessin --------------------------
+  // Les deux onglets partagent la même mécanique : un calcul en arrière-plan (calcul.js)
+  // propose des tracés, on en choisit un sur la carte ou dans la liste, puis il devient le parcours.
+  const PALETTE = ["#d6336c", "#1c7ed6", "#e8590c", "#7048e8", "#0c8599", "#a61e4d", "#5c940d", "#c2255c", "#364fc7", "#b35c00"];
+  const DIM = 0.25;
+  const newIdeas = () => ({ key: null, list: [], sel: -1, busy: false, msg: "" });
+  const ideas = { tab: "trace", descentes: newIdeas(), dessin: newIdeas(), worker: null, job: 0 };
+  const VERSION = (document.currentScript.src.split("?")[1] || "");
+
+  // tout ce qui change les chemins utilisables rend les propositions périmées
+  const networkKey = () => JSON.stringify([zoneId, state.types, state.belag, state.hideClosed, state.hideRestricted,
+    state.hideDeadEnds, state.hideIsolated, state.hideIsolated && state.hideSteep]);
+
+  function compute(op, args) {
+    if (ideas.worker) ideas.worker.terminate(); // un nouveau calcul remplace le précédent
+    for (const k of ["descentes", "dessin"]) if (ideas[k].busy) { ideas[k].busy = false; ideas[k].key = null; }
+    const feats = [], segs = [];
+    for (const f of regionData.features) {
+      const ok = accept(f.properties);
+      if (!ok.up && !ok.down) continue;
+      feats.push(f); segs.push({ c: f.geometry.coordinates, p: f.properties, up: ok.up, down: ok.down });
+    }
+    const w = ideas.worker = new Worker(`calcul.js?${VERSION}`);
+    return new Promise((resolve, reject) => {
+      w.onmessage = ({ data }) => {
+        w.terminate(); if (ideas.worker === w) ideas.worker = null;
+        if (data.error) { reject(new Error(data.error)); return; }
+        data.results.forEach((r) => { r.path = r.edges.map(([i, rev]) => [feats[i], rev]); });
+        resolve(data);
+      };
+      w.onerror = (e) => { w.terminate(); if (ideas.worker === w) ideas.worker = null; reject(new Error(e.message || "calcul impossible")); };
+      w.postMessage({ op, segs, bbox: zone.bbox, args });
+    });
+  }
+
+  async function runIdeas(op, args, onDone) {
+    if (!regionData) return;
+    const it = ideas[op] = newIdeas(), key = networkKey();
+    renderIdeas();
+    try {
+      const pending = compute(op, args);
+      it.busy = true; it.key = key; renderIdeas();
+      const data = await pending;
+      if (ideas[op] !== it) return;
+      it.list = data.results; onDone(it, data);
+    } catch (e) {
+      if (ideas[op] !== it) return;
+      it.msg = "Le calcul n'a pas abouti. Réessaie, ou choisis une zone plus petite.";
+      console.error(e);
+    }
+    it.busy = false;
+    renderIdeas();
+    if (ideas.tab === op && it.list.length) fitIdeas(it.sel >= 0 ? [it.list[it.sel]] : it.list);
+  }
+
+  const runDescents = () => runIdeas("descentes",
+    { niveau: state.descentes.niveau, goudron: state.descentes.goudron / 100 },
+    (it) => { if (!it.list.length) it.msg = "Aucune descente avec ces critères. Essaie plus de goudron, un autre niveau ou une zone plus large."; });
+
+  const runDrawing = () => {
+    const text = $("#dessin-texte").value.trim();
+    if (!text) { ideas.dessin = { ...newIdeas(), msg: "Écris d'abord un mot ou une date." }; renderIdeas(); return; }
+    state.dessin = { texte: text, max: Number($("#dessin-max").value) }; save();
+    runIdeas("dessin", { text, maxLen: state.dessin.max * 1000 }, (it, data) => {
+      const skip = data.ignored.length ? `Caractères ignorés : ${data.ignored.join(" ")}. ` : "";
+      if (it.list.length) { it.sel = 0; it.msg = skip; }
+      else if (!data.text) it.msg = skip + "Utilise des lettres, des chiffres ou ♥.";
+      else it.msg = skip + "Aucun dessin trouvé. Essaie une longueur plus grande, un texte plus court ou une zone plus large.";
+    });
+  };
+
+  // réglages ou zone modifiés : on recalcule les descentes affichées, le dessin attend un clic
+  let refreshTimer = 0;
+  function refreshIdeas() {
+    if (!zoneId) return;
+    const key = networkKey();
+    if (ideas.dessin.key && ideas.dessin.key !== key) {
+      ideas.dessin = { ...newIdeas(), msg: "Les chemins ont changé : relance le dessin." };
+    }
+    if (ideas.descentes.key && ideas.descentes.key !== key) ideas.descentes = newIdeas();
+    renderIdeas();
+    clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(() => { if (ideas.tab === "descentes" && ideas.descentes.key !== networkKey()) runDescents(); }, 400);
+  }
+
+  function setTab(tab, keep = false) {
+    if (keep) { renderIdeas(tab); return; } // carte fermée : on garde l'onglet pour la prochaine fois
+    ideas.tab = tab;
+    renderRouteCard(); renderIdeas();
+    if (tab === "descentes" && !ideas.descentes.busy && ideas.descentes.key !== networkKey()) runDescents();
+  }
+
+  function renderTab() {
+    document.querySelectorAll("[data-tab]").forEach((b) => {
+      b.classList.toggle("active", b.dataset.tab === ideas.tab);
+      b.setAttribute("aria-selected", String(b.dataset.tab === ideas.tab));
+    });
+    for (const t of ["trace", "descentes", "dessin"]) $(`#tab-${t}`).hidden = t !== ideas.tab;
+    document.body.classList.toggle("ideas", route.active && ideas.tab !== "trace");
+  }
+
+  function addIdeaLayers() {
+    map.addSource("idees", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+    const w = (a, b) => ["interpolate", ["linear"], ["zoom"], 11, ["case", ["==", ["get", "sel"], 1], a + 2, a],
+                         16, ["case", ["==", ["get", "sel"], 1], b + 3, b]];
+    const op = ["case", ["==", ["get", "sel"], 0], 0.45, 1]; // sel : 1 choisi, 0 pas choisi, -1 rien n'est choisi
+    const lay = { "line-cap": "round", "line-join": "round", "line-sort-key": ["get", "sel"] };
+    map.addLayer({ id: "idees-liaison", type: "line", source: "idees", filter: ["==", ["get", "k"], "liaison"],
+      paint: { "line-color": "#9775fa", "line-width": 3, "line-dasharray": [1.2, 1.2] } });
+    map.addLayer({ id: "idees-bord", type: "line", source: "idees", filter: ["==", ["get", "k"], "trait"], layout: lay,
+      paint: { "line-color": "#ffffff", "line-width": w(6, 11), "line-opacity": op } });
+    map.addLayer({ id: "idees-ligne", type: "line", source: "idees", filter: ["==", ["get", "k"], "trait"], layout: lay,
+      paint: { "line-color": ["get", "color"], "line-width": w(3, 6), "line-opacity": op } });
+    map.addLayer({ id: "idees-sens", type: "symbol", source: "idees", filter: ["all", ["==", ["get", "k"], "trait"], ["==", ["get", "sens"], 1]],
+      layout: { "symbol-placement": "line", "symbol-spacing": 90, "icon-image": "fleche-route", "icon-size": 0.75,
+                "icon-rotation-alignment": "map", "icon-allow-overlap": true, "icon-ignore-placement": true } });
+  }
+
+  const pathLine = (path) => path.flatMap(([f, rev], i) => {
+    const c = rev ? [...f.geometry.coordinates].reverse() : f.geometry.coordinates;
+    return i ? c.slice(1) : c;
+  });
+
+  function renderIdeas(tab = ideas.tab) {
+    const on = route.active && tab !== "trace", it = ideas[tab];
+    if (map.getSource("idees")) {
+      const features = [];
+      if (on) it.list.forEach((r, i) => {
+        if (tab === "dessin" && i !== it.sel) return; // un seul dessin à la fois, sinon c'est illisible
+        const sel = it.sel < 0 ? -1 : i === it.sel ? 1 : 0;
+        const add = (k, path) => features.push({ type: "Feature", properties: { k, i, sel, sens: tab === "descentes" ? 1 : 0,
+          color: tab === "dessin" ? "#5b3cc4" : PALETTE[i % PALETTE.length] }, geometry: { type: "LineString", coordinates: pathLine(path) } });
+        if (!r.pen) { add("trait", r.path); return; }
+        for (let a = 0, b = 0; a < r.path.length; a = b) { // traits des lettres et liaisons, séparés
+          while (b < r.path.length && r.pen[b] === r.pen[a]) b++;
+          add(r.pen[a] ? "trait" : "liaison", r.path.slice(a, b));
+        }
+      });
+      map.getSource("idees").setData({ type: "FeatureCollection", features });
+      const dim = on && features.length ? DIM : 1;
+      for (const t of TYPES) {
+        map.setPaintProperty(`l-${t.id}`, "line-opacity", dim);
+        map.setPaintProperty(`c-${t.id}`, "line-opacity", dim * 0.85);
+      }
+      map.setPaintProperty("fleches", "icon-opacity", dim === 1 ? 1 : 0);
+      for (const l of ["parcours-casing", "parcours-ligne", "parcours-trou", "parcours-raide", "parcours-sens"]) {
+        map.setLayoutProperty(l, "visibility", on ? "none" : "visible");
+      }
+    }
+    if (!on) return;
+    const pct = (x) => `${Math.round(x * 100)} %`;
+    const info = $(`#${tab}-info`), list = $(`#${tab}-liste`);
+    info.textContent = it.busy ? (tab === "dessin" ? "Je cherche où écrire… (quelques secondes)" : "Recherche des descentes…")
+      : it.msg || (tab === "descentes" && it.list.length ? `${it.list.length} descente${it.list.length > 1 ? "s" : ""}, les plus sympas en haut` : "");
+    list.innerHTML = it.list.map((r, i) => {
+      const main = tab === "descentes"
+        ? `<b>${fmtKm(r.len)}</b> · −${Math.round(r.drop)} m · ${Math.round(r.grade)} %`
+        : `<b>${r.gap < 0.047 ? "Bien lisible" : r.gap < 0.06 ? "Lisible" : "Approximatif"}</b> · ${fmtKm(r.length)} · +${Math.round(r.climb)} m`;
+      const sub = tab === "descentes"
+        ? `goudron ${pct(r.paved)} · sentier 1 m ${pct(r.trail)}${r.up > 5 ? ` · remontée ${Math.round(r.up)} m` : ""}`
+        : `lettres de ${(r.height / 1000).toFixed(1).replace(".", ",")} km de haut`;
+      const color = tab === "dessin" ? "#5b3cc4" : PALETTE[i % PALETTE.length];
+      return `<button class="idea${i === it.sel ? " active" : ""}" data-i="${i}" aria-pressed="${i === it.sel}">
+        <span class="idea-sw" style="background:${color}"></span><span><span class="idea-main">${main}</span><small>${sub}</small></span></button>`;
+    }).join("");
+    $(`#${tab}-utiliser`).disabled = it.sel < 0;
+  }
+
+  function fitIdeas(list) {
+    const b = new maplibregl.LngLatBounds();
+    list.forEach((r) => pathLine(r.path).forEach((c) => b.extend(c)));
+    // laisse libre la place prise par la carte d'infos (à gauche ou en bas) et par les réglages (à droite)
+    const box = map.getContainer().getBoundingClientRect(), card = $("#route-card").getBoundingClientRect();
+    const pad = { top: 40, left: 40, right: 40, bottom: 40 };
+    if (window.matchMedia("(max-width: 720px)").matches) pad.bottom = Math.min(card.height + 30, box.height * 0.62);
+    else {
+      pad.left = card.right + 20;
+      if (!panel.classList.contains("closed")) pad.right = panel.offsetWidth + 20;
+      if (box.width - pad.left - pad.right < 200) { pad.left = 40; pad.bottom = Math.min(card.height + 30, box.height * 0.62); }
+    }
+    map.fitBounds(b, { padding: pad, duration: 600, maxZoom: 15 });
+  }
+
+  function selectIdea(i, { fit = true } = {}) {
+    const it = ideas[ideas.tab];
+    it.sel = i; renderIdeas();
+    const el = $(`#${ideas.tab}-liste [data-i="${i}"]`);
+    if (el) el.scrollIntoView({ block: "nearest" });
+    if (fit) fitIdeas([it.list[i]]);
+  }
+
+  function useIdea() {
+    const it = ideas[ideas.tab], r = it.list[it.sel];
+    if (!r) return;
+    route.pts = R.waypoints(getGraph(), r.path);
+    ideas.tab = "trace"; // avant changed() : la carte d'infos se redessine avec le nouveau parcours
+    changed();
+    renderIdeas();
+    toast("Parcours prêt : profil, GPX et partage");
+  }
+
+  document.querySelectorAll("[data-tab]").forEach((b) => b.addEventListener("click", () => setTab(b.dataset.tab)));
+  for (const t of ["descentes", "dessin"]) {
+    $(`#${t}-liste`).addEventListener("click", (e) => {
+      const b = e.target.closest("[data-i]");
+      if (b) selectIdea(Number(b.dataset.i));
+    });
+    $(`#${t}-utiliser`).addEventListener("click", useIdea);
+  }
+  $("#descentes-niveau").value = state.descentes.niveau;
+  $("#descentes-goudron").value = String(state.descentes.goudron);
+  for (const [sel, k] of [["#descentes-niveau", "niveau"], ["#descentes-goudron", "goudron"]]) {
+    $(sel).addEventListener("change", (e) => {
+      state.descentes[k] = k === "goudron" ? Number(e.target.value) : e.target.value; save(); runDescents();
+    });
+  }
+  $("#dessin-texte").value = state.dessin.texte;
+  $("#dessin-max").value = String(state.dessin.max);
+  $("#dessin-form").addEventListener("submit", (e) => { e.preventDefault(); $("#dessin-texte").blur(); runDrawing(); });
 
   $("#toggle-route").addEventListener("click", () => setRouteMode(!route.active));
   $("#route-undo").addEventListener("click", () => { route.pts.pop(); changed(); });
@@ -717,6 +945,11 @@
 
   // --- popup ----------------------------------------------------------------
   map.on("click", (e) => {
+    if (route.active && ideas.tab !== "trace") {
+      const hit = map.queryRenderedFeatures([[e.point.x - 10, e.point.y - 10], [e.point.x + 10, e.point.y + 10]], { layers: ["idees-ligne"] });
+      if (hit.length) selectIdea(hit[0].properties.i, { fit: false });
+      return;
+    }
     if (route.active) {
       route.pts.push([e.lngLat.lng, e.lngLat.lat]);
       changed();
@@ -850,7 +1083,7 @@
       map.fitBounds([[Math.min(...all.map((p) => p[0])), Math.min(...all.map((p) => p[1]))],
                      [Math.max(...all.map((p) => p[0])), Math.max(...all.map((p) => p[1]))]],
         { padding: { top: 40, left: 40, right: 40, bottom: 260 }, duration: 0, maxZoom: 16 });
-      setRouteMode(true);
+      ideas.tab = "trace"; setRouteMode(true);
       toast("Parcours partagé chargé");
     } else if (fit && !(fromHash && inside([c.lng, c.lat]))) {
       map.fitBounds([[bbox[0], bbox[1]], [bbox[2], bbox[3]]], { padding: 20, duration: fromHash ? 0 : 600 });
